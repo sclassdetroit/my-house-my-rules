@@ -11,7 +11,7 @@ Everything to paste into App Store Connect. Build/secrets details are in [ios-re
 * **Promotional text (170 max):** Start a room, share the code, and play on everyone's own phone. Funny, filthy, and made for game night. No accounts, no ads.
 * **Category:** Games → Card (secondary: Games → Party)
 * **Keywords (100 max, comma-separated, no spaces):**
-  `party,card game,adult,friends,multiplayer,game night,humor,funny,group,drinking,prompts,trivia-free`
+  `party,card game,adult,friends,multiplayer,game night,humor,funny,group,drinking,prompts,roast,icebreaker`
   *(Don't add competitor names such as "Cards Against Humanity". Apple rejects that.)*
 * **Description:**
 
@@ -81,7 +81,7 @@ The app has no accounts, ads, analytics or third-party SDKs. The game server kee
   >
   > User-generated content safety: tap the flag icon on any card to report or hide it (reporting removes the card from the room). Tap a player's name to block them; the host can remove players, who then cannot rejoin. "About, safety & privacy" on the home screen lists these tools, the privacy policy, terms, and the support contact. Reports are reviewed within 24 hours.
   >
-  > The game server is hosted on Render; it is always on. Card text is original and written for this app.
+  > The game server is hosted on Render; it stays on during review (paid plan). Card text is original and written for this app.
 
 ## Screenshots
 
@@ -106,7 +106,7 @@ The app has no accounts, ads, analytics or third-party SDKs. The game server kee
 2. **Server must be up during review (Guideline 2.1).** Render's free plan sleeps after ~15 minutes idle; a reviewer waiting ~1 minute for a connection may reject. Move the server to a paid always-on plan before submitting.
 3. **Placeholder contact email.** `support@example.com` in the legal pages is a guaranteed rejection (1.2 and 5.1.1). Fix as in step 6.
 4. **Privacy policy URL must load.** See step 6.
-5. **Minimum functionality (4.2).** Apple dislikes apps that are just a website. Mitigated by haptics, native share sheet, keep-awake, splash/icon, and offline-safe handling, but a reviewer could still push back. Mention the native features in the review notes if asked.
+5. **Minimum functionality (4.2).** Apple dislikes apps that are just a website. Mitigated by haptics, native share sheet, keep-awake, splash/icon, but a reviewer could still push back. Mention the native features in the review notes if asked.
 6. **Needs another player.** A reviewer testing alone can't see a full round. The review notes explain the two-device route; consider adding a "practice with bots" mode later.
 7. **Custom pack import** lets hosts bring arbitrary text; covered by the UGC tools above.
 8. **Card originality / trademark:** see below.
@@ -115,5 +115,5 @@ The app has no accounts, ads, analytics or third-party SDKs. The game server kee
 
 * The name "Cards Against Humanity" does not appear anywhere in the app, server, or card files.
 * The card format (black prompt with blanks, white answer cards, rotating judge) is the same game mechanic as Cards Against Humanity. Game mechanics aren't protected, and CAH itself is licensed CC BY-NC-SA, but **the app text must not copy CAH's cards verbatim, and don't call or market it as a clone** or use "against humanity" wording.
-* A spot-check of about 100 well-known CAH prompts and answers found no verbatim copies. A few built-in answers contain a short CAH-style phrase as part of a longer original card (listed in the hand-off notes). Cards were not changed.
+* A spot-check of about 100 well-known CAH prompts and answers found no verbatim copies. A few built-in answers contain a short CAH-style phrase as part of a longer original card (for example "a micropenis", "daddy issues", "mutually assured destruction", "the hustle"). Cards were not changed.
 * Don't use CAH's name in keywords, screenshots, or the description.
