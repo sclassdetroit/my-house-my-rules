@@ -696,6 +696,53 @@ small {
   text-align: center;
 }
 
+.connection-banner.waking {
+  background: #ffcc00;
+}
+
+.lobby-hint {
+  margin: 0.8rem 0 0;
+  color: #cfcfd8;
+}
+
+.waiting-panel {
+  display: grid;
+  gap: 0.8rem;
+  text-align: center;
+}
+
+.waiting-panel h1 {
+  font-size: clamp(2rem, 10vw, 4rem);
+}
+
+.waiting-code-label {
+  margin: 0;
+  color: #b8b8c4;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.waiting-code {
+  font-size: clamp(3rem, 18vw, 6rem);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #fff;
+}
+
+.waiting-hint {
+  margin: 0;
+  color: #cfcfd8;
+}
+
+.waiting-actions {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.waiting-panel .player-list {
+  text-align: left;
+}
+
 button.submitted {
   background: rgba(57, 255, 136, 0.18);
   border: 1px solid rgba(57, 255, 136, 0.55);
@@ -744,4 +791,10 @@ button.submitted {
   .submission-grid {
     grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   }
+}
+
+.waiting-screen {
+  grid-template-columns: minmax(0, 640px);
+  justify-content: center;
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom));
 }

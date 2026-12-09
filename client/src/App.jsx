@@ -10,17 +10,23 @@ import Scoreboard from "./components/Scoreboard.jsx";
 import StealPanel from "./components/StealPanel.jsx";
 import SubmissionStatus from "./components/SubmissionStatus.jsx";
 import TimerBar from "./components/TimerBar.jsx";
+import WaitingRoom from "./components/WaitingRoom.jsx";
 import WarningModal from "./components/WarningModal.jsx";
 import WinnerModal from "./components/WinnerModal.jsx";
 
-const socket = io(import.meta.env.VITE_SERVER_URL || "http://localhost:3001", {
+const SERVER_URL = import.meta.env.VITE_SERVER_URL || "http://localhost:3001";
+const socket = io(SERVER_URL, {
   autoConnect: true,
-  reconnection: true
+  reconnection: true,
+  // Retry quickly and never give up: the free host naps when idle and can take a minute to wake up.
+  reconnectionDelay: 500,
+  reconnectionDelayMax: 3000,
+  timeout: 20000
 });
 
 export default function App() {
   const [name, setName] = useState("");
-  const [joinCode, setJoinCode] = useState("");
+  const [joinCode, setJoinCode] = useState(() => (new URLSearchParams(window.location.search).get("room") || "").toUpperCase().slice(0, 5));
   const [room, setRoom] = useState(null);
   const [playerId, setPlayerId] = useState(localStorage.getItem("mhhrPlayerId"));
   const [selectedCards, setSelectedCards] = useState([]);
@@ -29,6 +35,8 @@ export default function App() {
   const [pendingPacks, setPendingPacks] = useState(null);
   const [pendingWarningPack, setPendingWarningPack] = useState(null);
   const [connected, setConnected] = useState(socket.connected);
+  const [everConnected, setEverConnected] = useState(socket.connected);
+  const [showWake, setShowWake] = useState(false);
   const [clockOffset, setClockOffset] = useState(0);
   const [now, setNow] = useState(Date.now());
 
@@ -66,11 +74,11 @@ export default function App() {
 
   // Rejoin the saved room on page load AND every time the socket reconnects
   // (phone lost signal, switched apps, server restarted...).
-  const rejoin = useCallback(() => {
+  const rejoin = useCallback((probe = false) => {
     const savedRoomCode = localStorage.getItem("mhhrRoomCode");
     const savedPlayerId = localStorage.getItem("mhhrPlayerId");
     if (!savedRoomCode || !savedPlayerId) return;
-    socket.emit("reconnectPlayer", { roomCode: savedRoomCode, playerId: savedPlayerId }, (response) => {
+    const handle = (response) => {
       if (response?.ok) {
         setPlayerId(savedPlayerId);
         applyRoom(response.room);
@@ -83,12 +91,27 @@ export default function App() {
       setRoom(null);
       setSelectedCards([]);
       setError("Your last game has ended. Start or join a new one.");
+    };
+    const payload = { roomCode: savedRoomCode, playerId: savedPlayerId };
+    if (!probe) {
+      socket.emit("reconnectPlayer", payload, handle);
+      return;
+    }
+    // Coming back from the background (iPhones silently kill sockets): if the server does not answer, reconnect.
+    socket.timeout(4000).emit("reconnectPlayer", payload, (err, response) => {
+      if (err) {
+        socket.disconnect();
+        socket.connect();
+        return;
+      }
+      handle(response);
     });
   }, [applyRoom]);
 
   useEffect(() => {
     const onConnect = () => {
       setConnected(true);
+      setEverConnected(true);
       rejoin();
     };
     const onDisconnect = () => setConnected(false);
@@ -98,6 +121,41 @@ export default function App() {
     return () => {
       socket.off("connect", onConnect);
       socket.off("disconnect", onDisconnect);
+    };
+  }, [rejoin]);
+
+  // While offline: wake the (napping) server with plain HTTP pings and nudge the socket to retry.
+  useEffect(() => {
+    if (connected) {
+      setShowWake(false);
+      return undefined;
+    }
+    const waitTimer = setTimeout(() => setShowWake(true), 2000);
+    const ping = setInterval(() => {
+      fetch(`${SERVER_URL}/health`, { cache: "no-store" })
+        .then((response) => { if (response.ok && !socket.connected) socket.connect(); })
+        .catch(() => {});
+    }, 4000);
+    return () => {
+      clearTimeout(waitTimer);
+      clearInterval(ping);
+    };
+  }, [connected]);
+
+  // Returning to the app (unlock the phone, switch back from another app, network comes back).
+  useEffect(() => {
+    const wake = () => {
+      if (!socket.connected) socket.connect();
+      else rejoin(true);
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") wake(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", wake);
+    window.addEventListener("online", wake);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", wake);
+      window.removeEventListener("online", wake);
     };
   }, [rejoin]);
 
@@ -237,9 +295,12 @@ export default function App() {
     });
   }
 
-  const connectionBanner = !connected && (
+  // "Connection lost" only after we had a connection. Before the first connection, say what is going on.
+  const connectionBanner = !connected && (everConnected ? (
     <div className="connection-banner" role="status">Connection lost. Reconnecting...</div>
-  );
+  ) : showWake && (
+    <div className="connection-banner waking" role="status">Connecting to the game server... it naps when nobody is playing, so the first connection can take up to a minute.</div>
+  ));
 
   if (!room) {
     return (
@@ -264,6 +325,16 @@ export default function App() {
           {error && <p className="error">{error}</p>}
         </section>
       </main>
+    );
+  }
+
+  if (room.phase === "waiting") {
+    return (
+      <>
+        {connectionBanner}
+        <WaitingRoom room={room} onExit={leaveGame} />
+        {error && <div className="toast">{error}</div>}
+      </>
     );
   }
 
@@ -342,6 +413,8 @@ export default function App() {
         <section className="hand-dock">
           {isJudge ? (
             <div className="judge-wait">You are judging. Let the room submit.</div>
+          ) : me?.sitOut ? (
+            <div className="judge-wait">You joined mid-round. You will be dealt in next round!</div>
           ) : (
             <>
               <div className="hand-scroll">

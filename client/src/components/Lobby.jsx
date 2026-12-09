@@ -31,6 +31,9 @@ export default function Lobby({
       <section className="panel">
         <p className="eyebrow">Lobby</p>
         <h1>My House My Rules</h1>
+        {room.players.length < 2 && (
+          <p className="lobby-hint">Just you so far. Share code <strong>{room.roomCode}</strong>, or start now and wait for friends. They can join any time, even after you start.</p>
+        )}
         <div className="player-list">
           {room.players.map((player) => (
             <div className="player-row" key={player.id}>

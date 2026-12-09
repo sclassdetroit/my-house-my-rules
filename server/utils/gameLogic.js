@@ -44,7 +44,9 @@ export function makePlayer({ id, socketId, name, isHost = false }) {
     score: 0,
     hand: [],
     isHost,
-    connected: true
+    connected: true,
+    // True for someone who joined mid-round: they sit out until the next round starts.
+    sitOut: false
   };
 }
 
@@ -80,7 +82,7 @@ export function publicRoom(room, viewerId = null) {
   const revealed = room.phase === "roundResult" || room.phase === "gameOver";
   const showSubmissions = revealed || room.phase === "judging";
   const submittedIds = new Set(room.submissions.map((submission) => submission.playerId));
-  const roundPlayers = room.players.filter((player) => player.id !== judge?.id && (player.connected || submittedIds.has(player.id)));
+  const roundPlayers = room.players.filter((player) => player.id !== judge?.id && !player.sitOut && (player.connected || submittedIds.has(player.id)));
   const inRound = room.phase === "playing" || room.phase === "judging";
   return {
     ...room,
@@ -123,16 +125,50 @@ export function startGame(room) {
   buildDecks(room);
   room.players.forEach((player) => {
     player.score = 0;
+    player.sitOut = false;
     player.hand = draw(room, HAND_SIZE);
   });
-  const firstOnline = room.players.findIndex((player) => player.connected);
-  room.currentJudgeIndex = firstOnline >= 0 ? firstOnline : 0;
   room.roundNumber = 0;
   room.winner = null;
+  room.currentPrompt = null;
+  room.submissions = [];
+  if (onlinePlayers(room).length < 2) {
+    // A solo host can start and wait in the room; round 1 begins when a second player arrives.
+    room.phase = "waiting";
+    return;
+  }
+  beginFirstRound(room);
+}
+
+function onlinePlayers(room) {
+  return room.players.filter((player) => player.connected);
+}
+
+function beginFirstRound(room) {
+  const firstOnline = room.players.findIndex((player) => player.connected);
+  room.currentJudgeIndex = firstOnline >= 0 ? firstOnline : 0;
   // A house rule picked in the lobby applies to the first round.
   room.activeHouseRule = room.pendingRule;
   room.pendingRule = null;
   nextRound(room);
+}
+
+// Called whenever someone joins or comes back: starts round 1 once there are 2+ players online.
+export function maybeStartWaitingRound(room) {
+  if (room.phase !== "waiting" || onlinePlayers(room).length < 2) return false;
+  beginFirstRound(room);
+  return true;
+}
+
+// Joining a game that is already running. Returns the new player's hand size for tests/logging.
+export function addLatePlayer(room, player) {
+  if (room.phase === "gameOver") throw new Error("That game just ended. Ask the host to start a new one.");
+  room.players.push(player);
+  if (room.phase === "lobby") return;
+  player.hand = draw(room, HAND_SIZE);
+  // In a live round they wait for the next one; while the game is waiting for a 2nd player they simply play.
+  player.sitOut = room.phase === "playing" || room.phase === "judging" || room.phase === "roundResult";
+  maybeStartWaitingRound(room);
 }
 
 export function buildDecks(room) {
@@ -210,6 +246,9 @@ export function submitCards(room, playerId, cardIds) {
   const player = room.players.find((p) => p.id === playerId);
   if (!player || judge?.id === playerId || room.phase !== "playing") {
     throw new Error("You cannot submit right now.");
+  }
+  if (player.sitOut) {
+    throw new Error("You joined mid-round. You will play from the next round.");
   }
   if (room.roundDeadline && Date.now() > room.roundDeadline + 750) {
     throw new Error("Time's up for this round!");
@@ -434,7 +473,7 @@ function nextConnectedJudgeIndex(room) {
   if (!room.players.length) return 0;
   for (let offset = 1; offset <= room.players.length; offset += 1) {
     const index = (room.currentJudgeIndex + offset) % room.players.length;
-    if (room.players[index]?.connected) return index;
+    if (room.players[index]?.connected && !room.players[index]?.sitOut) return index;
   }
   return room.currentJudgeIndex;
 }
@@ -469,6 +508,7 @@ function beginRound(room) {
   room.roundWinner = null;
   room.stealDeadline = null;
   room.notice = null;
+  room.players.forEach((player) => { player.sitOut = false; });
   room.roundNumber += 1;
   room.phase = "playing";
   room.roundDeadline = room.activeHouseRule?.id === "speed_round" ? Date.now() + SPEED_ROUND_MS : null;
@@ -495,7 +535,7 @@ function submittedIdSet(room) {
 function pendingPlayers(room) {
   const judge = getJudge(room);
   const submitted = submittedIdSet(room);
-  return room.players.filter((player) => player.connected && player.id !== judge?.id && !submitted.has(player.id));
+  return room.players.filter((player) => player.connected && !player.sitOut && player.id !== judge?.id && !submitted.has(player.id));
 }
 
 function startJudging(room) {
@@ -556,7 +596,7 @@ export function tickRoom(room, now = Date.now()) {
   if (room.phase === "playing" && room.roundDeadline && now >= room.roundDeadline) {
     const judge = getJudge(room);
     const submitted = submittedIdSet(room);
-    const late = room.players.filter((player) => player.id !== judge?.id && !submitted.has(player.id));
+    const late = room.players.filter((player) => !player.sitOut && player.id !== judge?.id && !submitted.has(player.id));
     if (!room.submissions.length) {
       endRound(room, "Time's up and nobody played a card. Fresh prompt, same judge.", { rotateJudge: false });
     } else {

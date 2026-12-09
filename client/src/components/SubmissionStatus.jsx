@@ -1,7 +1,7 @@
 export default function SubmissionStatus({ room }) {
   if (room.phase !== "playing" && room.phase !== "judging") return null;
   const submitted = new Set(room.submittedPlayerIds || []);
-  const waiting = room.players.filter((player) => player.id !== room.currentJudge?.id && !submitted.has(player.id) && (player.connected || room.phase === "playing"));
+  const waiting = room.players.filter((player) => !player.sitOut && player.id !== room.currentJudge?.id && !submitted.has(player.id) && (player.connected || room.phase === "playing"));
   const names = waiting.map((player) => (player.connected ? player.name : `${player.name} (offline)`));
   const done = room.expectedCount > 0 && room.submittedCount >= room.expectedCount;
   return (

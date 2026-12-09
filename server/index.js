@@ -7,6 +7,7 @@ import {
   addCustomPack,
   activateHouseRule,
   advanceAfterResult,
+  addLatePlayer,
   createRoom,
   endRound,
   handleDisconnect,
@@ -14,6 +15,7 @@ import {
   leaveLobby,
   makePlayer,
   makeRoomCode,
+  maybeStartWaitingRound,
   pickWinner,
   publicRoom,
   reconnectPlayer,
@@ -96,9 +98,9 @@ io.on("connection", (socket) => {
       const code = String(roomCode || "").trim().toUpperCase();
       const room = rooms.get(code);
       if (!room) throw new Error("Room not found.");
-      if (room.phase !== "lobby") throw new Error("That game is already in progress.");
       const player = makePlayer({ id: crypto.randomUUID(), socketId: socket.id, name });
-      room.players.push(player);
+      // Works in the lobby and in a game that is already running (late joiners sit out the current round).
+      addLatePlayer(room, player);
       socket.join(code);
       socket.data.roomCode = code;
       socket.data.playerId = player.id;
@@ -116,6 +118,7 @@ io.on("connection", (socket) => {
       if (!room) throw new Error("Room not found.");
       const player = reconnectPlayer(room, { playerId, socketId: socket.id });
       if (!player) throw new Error("Player not found.");
+      maybeStartWaitingRound(room);
       socket.join(room.roomCode);
       socket.data.roomCode = room.roomCode;
       socket.data.playerId = player.id;
@@ -159,7 +162,7 @@ io.on("connection", (socket) => {
   socket.on("startGame", (_payload, callback) => {
     withRoom(socket, callback, (room, player) => {
       requireHost(room, player);
-      if (room.players.filter((p) => p.connected).length < 2) throw new Error("You need at least 2 players online.");
+      if (room.phase !== "lobby") throw new Error("The game has already started.");
       startGame(room);
       io.to(room.roomCode).emit("dealCards");
       emitRoom(room);
