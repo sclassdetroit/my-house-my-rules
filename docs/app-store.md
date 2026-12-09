@@ -95,8 +95,8 @@ Product ids must match `server/purchases.config.json` exactly (that file is the 
 
 | Reference name | Product ID | Price | Display name | Description (55 chars max) |
 |---|---|---|---|---|
-| After Dark Pack | `com.myhousemyrules.app.pack.afterdark` | $3.99 (USD price point 3.99) | After Dark Pack | 40 prompts + 80 answers for late nights. 18+. |
-| Couples Pack | `com.myhousemyrules.app.pack.couples` | $3.99 | Couples Pack | 15 prompts + 20 answers made for couples. 18+. |
+| After Dark Pack | `com.myhousemyrules.app.pack.afterdark` | $3.99 (USD price point 3.99) | After Dark Pack | 50 prompts + 200 answers for late nights. 18+. |
+| Couples Pack | `com.myhousemyrules.app.pack.couples` | $3.99 | Couples Pack | 50 prompts + 200 answers made for couples. 18+. |
 | Filthy Secrets Pack | `com.myhousemyrules.app.pack.filthysecrets` | $3.99 | Filthy Secrets Pack | 50 prompts + 200 answers. Extreme. 18+. |
 | Group Chat Leaked Pack | `com.myhousemyrules.app.pack.groupchatleaked` | $3.99 | Group Chat Leaked | 50 prompts + 200 answers from the group chat. 18+. |
 
