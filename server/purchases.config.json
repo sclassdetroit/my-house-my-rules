@@ -1,0 +1,19 @@
+{
+  "_readme": "The ONE place for in-app purchase settings. Used by the server (purchase checks) and the iPhone app (store screen). Product ids must match App Store Connect exactly. See docs/ios-release.md.",
+  "bundleId": "com.myhousemyrules.app",
+  "appAppleId": null,
+  "freePacks": ["main"],
+  "packs": {
+    "afterdark": { "productId": "com.myhousemyrules.app.pack.afterdark", "referenceName": "After Dark Pack", "price": "3.99" },
+    "couples": { "productId": "com.myhousemyrules.app.pack.couples", "referenceName": "Couples Pack", "price": "3.99" },
+    "filthysecrets": { "productId": "com.myhousemyrules.app.pack.filthysecrets", "referenceName": "Filthy Secrets Pack", "price": "3.99" },
+    "groupchatleaked": { "productId": "com.myhousemyrules.app.pack.groupchatleaked", "referenceName": "Group Chat Leaked Pack", "price": "3.99" }
+  },
+  "allAccess": {
+    "productId": "com.myhousemyrules.app.allaccess.monthly",
+    "referenceName": "All Access Monthly",
+    "subscriptionGroup": "All Access",
+    "price": "9.99",
+    "period": "1 month"
+  }
+}

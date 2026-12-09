@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { shareInvite } from "../lib/native.js";
+import { isNative, shareInvite } from "../lib/native.js";
 import PlayerList from "./PlayerList.jsx";
 import RoomCode from "./RoomCode.jsx";
 import RuleBanner from "./RuleBanner.jsx";
@@ -10,6 +10,8 @@ export default function Lobby({
   isHost,
   selectedPacks,
   onTogglePack,
+  onLockedPack,
+  onOpenStore,
   onImportPack,
   onStart,
   onHouseRule,
@@ -54,7 +56,18 @@ export default function Lobby({
         <section className="host-controls">
           <p className="eyebrow">Card packs</p>
           <div className="pack-grid">
-            {packs.map((pack) => (
+            {packs.map((pack) => pack.locked ? (
+              // Not owned by the host (only when the server enforces purchases): tap opens the Packs store.
+              <button type="button" className="toggle locked-toggle" key={pack.id} onClick={() => onLockedPack?.(pack.id)} aria-label={`${pack.name} is locked. Open the Packs store.`}>
+                <span className="lock-icon" aria-hidden="true">🔒</span>
+                <span>
+                  {pack.name}
+                  {(pack.warning || pack.premium) && <small> 18+</small>}
+                  <em>{pack.blackCards} black / {pack.whiteCards} white</em>
+                  <small className="unlock-note">{isNative ? "Tap to unlock" : "Unlocks in the iPhone app"}</small>
+                </span>
+              </button>
+            ) : (
               <label className={`toggle ${pack.custom ? "premium-toggle" : ""}`} key={pack.id}>
                 <input
                   type="checkbox"
@@ -70,6 +83,9 @@ export default function Lobby({
               </label>
             ))}
           </div>
+          {onOpenStore && (
+            <button className="secondary" type="button" onClick={onOpenStore}>Packs Store</button>
+          )}
           <button className="secondary" type="button" onClick={() => setShowImporter((value) => !value)}>
             Import Custom Pack
           </button>

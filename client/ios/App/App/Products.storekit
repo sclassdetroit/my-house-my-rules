@@ -1,0 +1,109 @@
+{
+  "identifier": "8C1F2A6E",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "3.99",
+      "familyShareable": false,
+      "internalID": "6740000010",
+      "localizations": [
+        {
+          "description": "40 late-night prompts and 80 answers. 18+.",
+          "displayName": "After Dark Pack",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.myhousemyrules.app.pack.afterdark",
+      "referenceName": "After Dark Pack",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "3.99",
+      "familyShareable": false,
+      "internalID": "6740000011",
+      "localizations": [
+        {
+          "description": "15 prompts and 20 answers for couples. 18+.",
+          "displayName": "Couples Pack",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.myhousemyrules.app.pack.couples",
+      "referenceName": "Couples Pack",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "3.99",
+      "familyShareable": false,
+      "internalID": "6740000012",
+      "localizations": [
+        {
+          "description": "50 prompts and 200 answers. Extreme adult content, 18+.",
+          "displayName": "Filthy Secrets Pack",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.myhousemyrules.app.pack.filthysecrets",
+      "referenceName": "Filthy Secrets Pack",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "3.99",
+      "familyShareable": false,
+      "internalID": "6740000013",
+      "localizations": [
+        {
+          "description": "50 prompts and 200 answers. 18+.",
+          "displayName": "Group Chat Leaked Pack",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.myhousemyrules.app.pack.groupchatleaked",
+      "referenceName": "Group Chat Leaked Pack",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_applicationInternalID": "6740000001",
+    "_developerTeamID": "",
+    "_failTransactionsEnabled": false,
+    "_lastSynchronizedDate": 0,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "21000001",
+      "localizations": [],
+      "name": "All Access",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "9.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6740000020",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Every expansion pack, plus all future packs.",
+              "displayName": "All Access",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.myhousemyrules.app.allaccess.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "All Access Monthly",
+          "subscriptionGroupID": "21000001",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

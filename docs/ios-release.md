@@ -38,6 +38,39 @@ Repo **variables** (Settings → Secrets and variables → Actions → Variables
 | `VITE_WEB_URL` | Defaults to `https://whimsical-pika-395013.netlify.app` (used for invite links and the hosted privacy/terms pages). |
 | `IOS_BUNDLE_ID` | Defaults to `com.myhousemyrules.app`. |
 
+## In-app purchases (paid packs)
+
+Pricing: app + Main pack free; After Dark, Couples, Filthy Secrets, Group Chat Leaked are $3.99 one-time each; **All Access** is $9.99/month and unlocks every expansion, including future packs. Whatever the room's **host** owns unlocks for everyone in that room.
+
+* **Single config file:** `server/purchases.config.json` holds the bundle id, the free packs, each pack's product id, and the All Access product id. The server reads it, and the iPhone app imports it at build time. Change ids only there.
+* **Plugin:** [`@capgo/native-purchases`](https://github.com/Cap-go/capacitor-native-purchases) (StoreKit 2, Capacitor 9, no third-party account). RevenueCat would also work, but it needs an account and another SDK, and wasn't needed here.
+* **App code:** `client/src/lib/purchases.js` (load prices, buy, restore, read owned purchases), `client/src/components/PacksStore.jsx` (the Packs store screen). The lobby shows locked packs with a 🔒. Tapping one opens the store.
+* **Server code:** `server/utils/purchases.js`. The app sends its StoreKit 2 signed transactions (JWS) with socket event `syncPurchases`. The server verifies each one **offline** with Apple's official `@apple/app-store-server-library` against Apple's root certificates in `server/certs/` (Apple Root CA G2 and G3). It checks the bundle id, the product id, the revocation (refund) date and, for All Access, the expiry date. The result is kept on the player for the session, and identical JWS strings are cached. The host's entitlements decide which packs the room can select (`selectPacks`). Locked packs are also removed when the game starts. Main and imported custom packs are always free.
+* **Tests:** `cd server && npm test` (uses a test-only fake certificate chain in `server/test/fixtures/` to sign real-format JWS. The real Apple roots reject those).
+
+### Server environment variables (Render → my-house-my-rules → Environment)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ENFORCE_PURCHASES` | off | **Leave off until the App Store version is live.** Off means every pack is free for everyone, the same as the current web game. On means expansions are locked unless the host has verified purchases. |
+| `APPLE_APP_ID` | unset | The app's numeric Apple ID (App Store Connect → App Information → Apple ID). Optional. It isn't needed for checking transactions, but set it when you have it. |
+| `ALLOW_XCODE_PURCHASES` | off | Development only. It accepts purchases made with the Xcode StoreKit test file, which are **not signed by Apple**. Never turn it on in production. |
+
+Accepted environments: **Production** and **Sandbox**. Sandbox is accepted because TestFlight testers and Apple's reviewers buy in Sandbox. It means sandbox testers get packs without paying, which is normal.
+
+**What web (browser) hosts see when `ENFORCE_PURCHASES` is on:** Main and custom imports work as before. The expansions are listed with a 🔒 and "Unlocks in the iPhone app". Tapping one opens a sheet explaining that packs are sold in the iPhone app and that a host on the iPhone unlocks them for the whole room, browser players included. There's no web checkout, which Apple requires. Guests never need to buy anything, on the web or the iPhone.
+
+### Testing purchases before the Apple account is active (StoreKit test file)
+
+`client/ios/App/App/Products.storekit` defines all five products at the right prices, and the shared Xcode scheme (`App.xcscheme`) points **Run** at it. On a Mac: `cd client && npm run ios:sync && npm run ios:open`, then press Run on a simulator, and the Packs store shows local test prices you can "buy" for free (Debug → StoreKit → Manage Transactions to refund or expire). To unlock packs on a local server with those test purchases, run the server with `ENFORCE_PURCHASES=true ALLOW_XCODE_PURCHASES=true` and point the app at it (`VITE_SERVER_URL`). The StoreKit file only applies when launching from Xcode. CI builds and TestFlight use the real App Store or Sandbox.
+
+### TestFlight / Sandbox testing (once the account is active)
+
+1. Create the products (see app-store.md → "In-app purchases and subscription") and accept the Paid Apps Agreement.
+2. App Store Connect → Users and Access → Sandbox → Test Accounts → **+** to make a sandbox tester (or just use TestFlight: TestFlight purchases are free and use Sandbox automatically).
+3. Install the TestFlight build, then open **Packs** and buy a pack. Sandbox subscriptions renew every few minutes (1 month = 5 minutes) and stop after a few renewals, which is good for testing expiry.
+4. With a test server that has `ENFORCE_PURCHASES=true`, host a room and check that the bought pack is unlocked for a friend who joins from a browser.
+
 ## Signing modes
 
 * **cloud (default)**: the archive is built unsigned, then Xcode signs it with a cloud-managed distribution certificate using the API key. The API key must have the **Admin** role (or App Manager plus cloud-signing access). Easiest, no certificates to handle.
@@ -48,4 +81,5 @@ Build numbers come from the GitHub run number, so each upload is higher than the
 ## Checks done so far
 
 * Simulator workflow: green on `homey/ios-app` (app compiles, installs, launches on an iPhone simulator, first screen is the 18+ gate).
+* Paid packs: server unit tests pass (`server/npm test`, 12 tests covering verified/forged JWS, expired subscriptions, revoked purchases, the host-unlocks-the-room rule, and the flag off/on). The StoreKit purchase flow itself can only be tried from Xcode (StoreKit file) or TestFlight.
 * The TestFlight workflow has **never been run** (it can't be without the Apple account). Expect to fix small things on the first real run, mostly signing.

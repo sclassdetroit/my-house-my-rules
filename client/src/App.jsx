@@ -7,6 +7,7 @@ import AwayBanner from "./components/AwayBanner.jsx";
 import CardActionsSheet from "./components/CardActionsSheet.jsx";
 import LegalViewer from "./components/LegalViewer.jsx";
 import Lobby from "./components/Lobby.jsx";
+import PacksStore from "./components/PacksStore.jsx";
 import PlayerSheet from "./components/PlayerSheet.jsx";
 import PromptCard from "./components/PromptCard.jsx";
 import RoomCode from "./components/RoomCode.jsx";
@@ -20,6 +21,7 @@ import WarningModal from "./components/WarningModal.jsx";
 import WinnerModal from "./components/WinnerModal.jsx";
 import { SERVER_URL } from "./lib/config.js";
 import { getDeviceId, haptics, initNative, isNative, setKeepAwake } from "./lib/native.js";
+import { onPurchasesChanged, readOwned, storeAvailable } from "./lib/purchases.js";
 
 const socket = io(SERVER_URL, {
   autoConnect: true,
@@ -57,6 +59,11 @@ export default function App() {
   const [blockedPlayers, setBlockedPlayers] = useState(() => readList("mhmrBlockedPlayers"));
   const [kickedMessage, setKickedMessage] = useState("");
   const [deviceId] = useState(getDeviceId);
+  // In-app purchases: what this Apple ID owns, and the Packs store sheet.
+  const [owned, setOwned] = useState({ packs: [], allAccess: false, allAccessExpiresAt: null, transactions: [] });
+  const [storeOpen, setStoreOpen] = useState(false);
+  const [storeHighlight, setStoreHighlight] = useState(null);
+  const [storeCatalog, setStoreCatalog] = useState(null);
   const lastResultRef = useRef(null);
 
   const me = room?.players.find((player) => player.id === playerId);
@@ -77,6 +84,39 @@ export default function App() {
   const nameOf = useCallback((player) => (player && blockedSet.has(player.id) ? "Blocked player" : player?.name), [blockedSet]);
   const isHiddenCard = (card) => Boolean(card?.text) && hiddenSet.has(cardKey(card.text));
   const openCardMenu = (card) => () => setCardMenu(card);
+
+  const refreshOwned = useCallback(async (known) => {
+    if (!storeAvailable) return owned;
+    try {
+      const next = known || await readOwned();
+      setOwned(next);
+      return next;
+    } catch {
+      return null;
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!storeAvailable) return undefined;
+    refreshOwned();
+    return onPurchasesChanged(() => refreshOwned());
+  }, [refreshOwned]);
+
+  // Tell the game server what we own (signed StoreKit transactions) whenever we enter a room, reconnect, or buy something.
+  // The server checks them with Apple's certificates; the host's purchases unlock packs for the whole room.
+  const inRoomCode = room?.roomCode;
+  useEffect(() => {
+    if (!storeAvailable || !inRoomCode || !playerId || !connected) return;
+    socket.emit("syncPurchases", { transactions: owned.transactions }, () => {});
+  }, [inRoomCode, playerId, connected, owned.transactions]);
+
+  function openStore(packId = null) {
+    setStoreHighlight(packId);
+    setStoreOpen(true);
+    if (!room?.availablePacks && !storeCatalog) {
+      fetch(`${SERVER_URL}/packs`).then((res) => res.json()).then(setStoreCatalog).catch(() => {});
+    }
+  }
 
   const applyRoom = useCallback((nextRoom) => {
     setClockOffset(nextRoom.serverNow ? nextRoom.serverNow - Date.now() : 0);
@@ -447,6 +487,15 @@ export default function App() {
         onKick={kickPlayer}
         onClose={() => setPlayerMenu(null)}
       />
+      <PacksStore
+        open={storeOpen}
+        onClose={() => setStoreOpen(false)}
+        packs={room?.availablePacks || storeCatalog || []}
+        owned={owned}
+        onOwned={refreshOwned}
+        onOpenLegal={setLegalPage}
+        highlightPack={storeHighlight}
+      />
       <LegalViewer page={legalPage} onClose={() => setLegalPage(null)} />
     </>
   );
@@ -503,6 +552,7 @@ export default function App() {
           {kickedMessage && <p className="error">{kickedMessage}</p>}
           {error && <p className="error">{error}</p>}
         </section>
+        {storeAvailable && <button type="button" className="secondary store-entry" onClick={() => openStore()}>Packs{owned.allAccess ? " · All Access ✓" : ""}</button>}
         <button type="button" className="link-button about-link" onClick={() => setShowAbout(true)}>About, safety &amp; privacy</button>
         {overlays}
       </main>
@@ -529,6 +579,8 @@ export default function App() {
           isHost={isHost}
           selectedPacks={selectedPacks}
           onTogglePack={togglePack}
+          onLockedPack={openStore}
+          onOpenStore={storeAvailable || room.purchases?.enforced ? () => openStore() : null}
           onImportPack={importCustomPack}
           onStart={() => call("startGame")}
           onHouseRule={() => call("activateHouseRule")}

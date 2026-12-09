@@ -40,6 +40,12 @@ jobs:
       - name: Install web dependencies
         run: npm ci
 
+      - name: Server purchase-check tests and StoreKit test file
+        run: |
+          python3 -m json.tool ios/App/App/Products.storekit > /dev/null
+          npm ci --prefix ../server
+          npm test --prefix ../server
+
       - name: Build web app and copy it into the iOS project
         run: |
           npx vite build

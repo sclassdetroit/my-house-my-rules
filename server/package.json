@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch index.js",
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
     "cors": "^2.8.5",
     "express": "^4.19.2",
     "my-house-my-rules": "file:..",

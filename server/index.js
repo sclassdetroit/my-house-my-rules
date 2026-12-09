@@ -21,12 +21,14 @@ import {
   reconnectPlayer,
   removePlayer,
   reportCard,
+  selectRoomPacks,
   skipJudge,
   startGame,
   stealPoint,
   submitCards,
   tickRoom
 } from "./utils/gameLogic.js";
+import { entitlementsFromTransactions, hasActiveAllAccess, purchasesEnforced } from "./utils/purchases.js";
 
 const PORT = process.env.PORT || 3001;
 const allowedOriginPatterns = [
@@ -71,6 +73,7 @@ app.get("/health", (_req, res) => {
 });
 
 app.get("/packs", (_req, res) => {
+  res.set("X-Purchases-Enforced", String(purchasesEnforced()));
   res.json(
     Object.entries(PACKS).map(([id, pack]) => ({
       id,
@@ -139,12 +142,33 @@ io.on("connection", (socket) => {
   socket.on("selectPacks", ({ packs }, callback) => {
     withRoom(socket, callback, (room, player) => {
       requireHost(room, player);
-      const availablePacks = getPackMap(room);
-      const valid = Array.isArray(packs) ? packs.filter((pack) => availablePacks[pack]) : ["main"];
-      room.selectedPacks = valid.length ? Array.from(new Set(valid)) : ["main"];
+      selectRoomPacks(room, packs);
       emitRoom(room);
       callback?.({ ok: true });
     });
+  });
+
+  // iPhone app: "here is what I bought". transactions = StoreKit 2 signed transaction strings (JWS).
+  // Verified offline against Apple's root certificates; kept on this player for as long as they're in the room.
+  socket.on("syncPurchases", async ({ transactions } = {}, callback) => {
+    try {
+      const room = rooms.get(socket.data.roomCode);
+      const player = room?.players.find((p) => p.id === socket.data.playerId);
+      if (!player) throw new Error("You are not in a room.");
+      const entitlements = await entitlementsFromTransactions(transactions);
+      player.entitlements = entitlements;
+      if (entitlements.rejected.length) console.log("[purchases] skipped transactions", { room: room.roomCode, reasons: entitlements.rejected });
+      emitRoom(room);
+      callback?.({
+        ok: true,
+        enforced: purchasesEnforced(),
+        packs: entitlements.packs,
+        allAccess: hasActiveAllAccess(entitlements),
+        allAccessExpiresAt: entitlements.allAccessExpiresAt
+      });
+    } catch (error) {
+      callback?.({ ok: false, error: error.message });
+    }
   });
 
   socket.on("importCustomPack", ({ packText, pack }, callback) => {

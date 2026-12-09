@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isPackLockedForRoom, productIdForPack, purchaseSummaryForRoom } from "./purchases.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cardsDir = path.join(__dirname, "..", "cards");
@@ -99,11 +100,13 @@ export function publicRoom(room, viewerId = null) {
     bannedDeviceIds: undefined,
     bannedCards: undefined,
     availablePacks: getAvailablePacks(room),
+    purchases: purchaseSummaryForRoom(room),
     players: room.players.map((player) => ({
       ...player,
       socketId: undefined,
       deviceId: undefined,
       disconnectedAt: undefined,
+      entitlements: undefined,
       hand: player.id === viewerId ? player.hand : []
     })),
     // Answers stay hidden until the judge is reading them, and anonymous until the round result.
@@ -132,6 +135,7 @@ export function getJudge(room) {
 }
 
 export function startGame(room) {
+  pruneLockedPacks(room);
   buildDecks(room);
   room.players.forEach((player) => {
     player.score = 0;
@@ -212,9 +216,37 @@ export function getAvailablePacks(room) {
     warning: pack.warning || null,
     premium: Boolean(pack.premium),
     custom: Boolean(pack.custom),
+    // In-app purchases: locked means the host doesn't own it (only when ENFORCE_PURCHASES is on).
+    productId: pack.custom ? null : productIdForPack(id),
+    locked: isPackLocked(room, id),
     blackCards: pack.blackCards.length,
     whiteCards: pack.whiteCards.length
   }));
+}
+
+function isPackLocked(room, packId) {
+  const pack = getPackMap(room)[packId];
+  return isPackLockedForRoom(room, packId, { isBuiltIn: Boolean(PACKS[packId]) && !pack?.custom });
+}
+
+// Host picks packs in the lobby. Unknown ids are ignored; locked (not purchased) packs are refused.
+export function selectRoomPacks(room, packs) {
+  const availablePacks = getPackMap(room);
+  const valid = Array.isArray(packs) ? Array.from(new Set(packs.filter((pack) => availablePacks[pack]))) : ["main"];
+  const locked = valid.filter((pack) => isPackLocked(room, pack));
+  if (locked.length) {
+    const names = locked.map((pack) => availablePacks[pack].name).join(", ");
+    throw new Error(`${names} ${locked.length === 1 ? "is" : "are"} locked. Unlock packs in the Packs store in the iPhone app.`);
+  }
+  room.selectedPacks = valid.length ? valid : ["main"];
+  return room.selectedPacks;
+}
+
+// Drops packs the current host can't use (for example the host changed or a subscription ran out before the game started).
+export function pruneLockedPacks(room) {
+  const kept = room.selectedPacks.filter((pack) => !isPackLocked(room, pack));
+  room.selectedPacks = kept.length ? kept : ["main"];
+  return room.selectedPacks;
 }
 
 export function addCustomPack(room, input) {
