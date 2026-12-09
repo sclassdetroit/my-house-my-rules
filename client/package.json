@@ -6,14 +6,36 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",
     "build": "vite build",
-    "preview": "vite preview --host 0.0.0.0 --port 5173"
+    "preview": "vite preview --host 0.0.0.0 --port 5173",
+    "ios:build-web": "vite build",
+    "ios:sync": "vite build && cap sync ios",
+    "ios:assets": "capacitor-assets generate --ios --iconBackgroundColor '#222222' --splashBackgroundColor '#08080b' --splashBackgroundColorDark '#08080b'",
+    "ios:open": "cap open ios"
   },
   "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/clipboard": "^9.0.2",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.1.1",
+    "@capacitor/keyboard": "^9.0.0",
+    "@capacitor/network": "^9.0.2",
+    "@capacitor/share": "^9.0.2",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capacitor/status-bar": "^9.0.2",
     "@vitejs/plugin-react": "^4.3.4",
     "my-house-my-rules": "file:..",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "socket.io-client": "^4.7.5",
     "vite": "^6.0.7"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.1.1"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

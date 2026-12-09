@@ -1,0 +1,208 @@
+name: iOS TestFlight upload
+
+# Manually triggered: builds a signed App Store archive and uploads it to App Store Connect / TestFlight.
+# Requires an Apple Developer Program membership, an app record in App Store Connect, and the secrets
+# listed in docs/ios-release.md.
+on:
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: "Version shown on the App Store (e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+      signing:
+        description: "cloud = automatic signing with the App Store Connect API key (Admin key); manual = .p12 + provisioning profile secrets"
+        required: true
+        default: cloud
+        type: choice
+        options: [cloud, manual]
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    environment: app-store
+    defaults:
+      run:
+        working-directory: client
+    env:
+      VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL || 'https://my-house-my-rules.onrender.com' }}
+      VITE_WEB_URL: ${{ vars.VITE_WEB_URL || 'https://whimsical-pika-395013.netlify.app' }}
+      VITE_SUPPORT_EMAIL: ${{ vars.VITE_SUPPORT_EMAIL }}
+      VITE_APP_VERSION: ${{ inputs.marketing_version }}
+      BUNDLE_ID: ${{ vars.IOS_BUNDLE_ID || 'com.myhousemyrules.app' }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+      # Build numbers must always go up; offset lets you bump past builds uploaded by hand.
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required secrets
+        env:
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          P12: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          missing=0
+          for name in TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!name}" ]; then echo "::error::Missing secret for $name (see docs/ios-release.md)"; missing=1; fi
+          done
+          if [ "${{ inputs.signing }}" = "manual" ]; then
+            for name in P12 PROFILE; do
+              if [ -z "${!name}" ]; then echo "::error::Manual signing needs secret for $name (see docs/ios-release.md)"; missing=1; fi
+            done
+          fi
+          exit $missing
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Build web app and sync the iOS project
+        run: |
+          npm ci
+          npx vite build
+          npx cap sync ios
+
+      - name: Write the App Store Connect API key
+        env:
+          ASC_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          KEY_FILE=~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          # Accept either the raw .p8 text or a base64-encoded copy.
+          if printf '%s' "$ASC_KEY_P8" | grep -q "BEGIN PRIVATE KEY"; then
+            printf '%s\n' "$ASC_KEY_P8" > "$KEY_FILE"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 --decode > "$KEY_FILE"
+          fi
+          chmod 600 "$KEY_FILE"
+          echo "ASC_KEY_PATH=$KEY_FILE" >> "$GITHUB_ENV"
+
+      - name: Install distribution certificate and profile (manual signing)
+        if: inputs.signing == 'manual'
+        env:
+          P12: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+          security import "$RUNNER_TEMP/dist.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          PROFILES_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$PROFILES_DIR"
+          printf '%s' "$PROFILE" | base64 --decode > "$RUNNER_TEMP/app.mobileprovision"
+          security cms -D -i "$RUNNER_TEMP/app.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" "$RUNNER_TEMP/profile.plist")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print Name" "$RUNNER_TEMP/profile.plist")
+          cp "$RUNNER_TEMP/app.mobileprovision" "$PROFILES_DIR/$PROFILE_UUID.mobileprovision"
+          echo "PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+
+      - name: Archive
+        run: |
+          set -euo pipefail
+          COMMON=(
+            -project ios/App/App.xcodeproj
+            -scheme App
+            -configuration Release
+            -destination 'generic/platform=iOS'
+            -archivePath "$RUNNER_TEMP/App.xcarchive"
+            -derivedDataPath "$RUNNER_TEMP/DerivedData"
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID"
+            DEVELOPMENT_TEAM="$TEAM_ID"
+            MARKETING_VERSION="${{ inputs.marketing_version }}"
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+          )
+          if [ "${{ inputs.signing }}" = "manual" ]; then
+            xcodebuild archive "${COMMON[@]}" \
+              CODE_SIGN_STYLE=Manual \
+              CODE_SIGN_IDENTITY="Apple Distribution" \
+              PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+              OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN"
+          else
+            # Cloud signing: archive unsigned (so CI never mints throwaway development certificates);
+            # Xcode signs with a cloud-managed distribution certificate during export below.
+            xcodebuild archive "${COMMON[@]}" \
+              CODE_SIGN_STYLE=Automatic \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY=""
+          fi
+
+      - name: Export and upload to App Store Connect
+        run: |
+          set -euo pipefail
+          PLIST="$RUNNER_TEMP/ExportOptions.plist"
+          if [ "${{ inputs.signing }}" = "manual" ]; then
+            cat > "$PLIST" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict><key>${BUNDLE_ID}</key><string>${PROFILE_NAME}</string></dict>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" -exportOptionsPlist "$PLIST" -exportPath "$RUNNER_TEMP/export"
+            IPA=$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)
+            xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+          else
+            cat > "$PLIST" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+            xcodebuild -exportArchive \
+              -archivePath "$RUNNER_TEMP/App.xcarchive" \
+              -exportOptionsPlist "$PLIST" \
+              -exportPath "$RUNNER_TEMP/export" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$ASC_KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          fi
+          echo "Uploaded build $BUILD_NUMBER (version ${{ inputs.marketing_version }}). It appears in TestFlight after Apple finishes processing (usually 5-30 minutes)."
+
+      - name: Keep the archive's dSYMs and export log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-export-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/export
+            ${{ runner.temp }}/App.xcarchive/dSYMs
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Clean up signing material
+        if: always()
+        run: |
+          rm -rf ~/.appstoreconnect/private_keys "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/app.mobileprovision"
+          if [ -n "${KEYCHAIN:-}" ]; then security delete-keychain "$KEYCHAIN" || true; fi

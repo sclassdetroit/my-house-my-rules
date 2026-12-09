@@ -4,7 +4,8 @@ const fallbackLabels = {
   hidden: "My House My Rules"
 };
 
-export default function Card({ type = "answer", text, selected = false, hidden = false, onClick, children }) {
+// onMenu adds a small flag button (report / hide). hiddenByYou blanks the text of a card you chose to hide.
+export default function Card({ type = "answer", text, selected = false, hidden = false, hiddenByYou = false, onClick, onMenu, children }) {
   const kind = hidden ? "hidden" : type;
   const src = hidden
     ? "/assets/cards/black-logo-card.jpg"
@@ -12,9 +13,9 @@ export default function Card({ type = "answer", text, selected = false, hidden =
       ? "/assets/cards/blank-black-card.jpg"
       : "/assets/cards/blank-white-card.jpg";
 
-  return (
+  const card = (
     <button
-      className={`card card-${kind} ${selected ? "selected" : ""}`}
+      className={`card card-${kind} ${selected ? "selected" : ""} ${hiddenByYou ? "card-muted" : ""}`}
       onClick={onClick}
       type="button"
       disabled={!onClick}
@@ -35,8 +36,16 @@ export default function Card({ type = "answer", text, selected = false, hidden =
         }}
       />
       <span className="card-fallback">{fallbackLabels[kind]}</span>
-      {!hidden && <span className="card-text">{text}</span>}
+      {!hidden && <span className="card-text">{hiddenByYou ? "Hidden card" : text}</span>}
       {children}
     </button>
+  );
+
+  if (!onMenu || hidden || !text) return card;
+  return (
+    <div className={`card-wrap card-wrap-${kind}`}>
+      {card}
+      <button className="card-flag" type="button" aria-label="Report or hide this card" onClick={onMenu}>⚑</button>
+    </div>
   );
 }

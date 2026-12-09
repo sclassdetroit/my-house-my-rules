@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { io } from "socket.io-client";
+import AboutSheet from "./components/AboutSheet.jsx";
+import AgeGate from "./components/AgeGate.jsx";
 import AnswerCard from "./components/AnswerCard.jsx";
 import AwayBanner from "./components/AwayBanner.jsx";
+import CardActionsSheet from "./components/CardActionsSheet.jsx";
+import LegalViewer from "./components/LegalViewer.jsx";
 import Lobby from "./components/Lobby.jsx";
+import PlayerSheet from "./components/PlayerSheet.jsx";
 import PromptCard from "./components/PromptCard.jsx";
 import RoomCode from "./components/RoomCode.jsx";
 import RuleBanner from "./components/RuleBanner.jsx";
@@ -13,10 +18,13 @@ import TimerBar from "./components/TimerBar.jsx";
 import WaitingRoom from "./components/WaitingRoom.jsx";
 import WarningModal from "./components/WarningModal.jsx";
 import WinnerModal from "./components/WinnerModal.jsx";
+import { SERVER_URL } from "./lib/config.js";
+import { getDeviceId, haptics, initNative, isNative, setKeepAwake } from "./lib/native.js";
 
-const SERVER_URL = import.meta.env.VITE_SERVER_URL || "http://localhost:3001";
 const socket = io(SERVER_URL, {
   autoConnect: true,
+  // In the iPhone app go straight to WebSockets (no long-polling warm-up).
+  ...(isNative ? { transports: ["websocket", "polling"] } : {}),
   reconnection: true,
   // Retry quickly and never give up: the free host naps when idle and can take a minute to wake up.
   reconnectionDelay: 500,
@@ -39,6 +47,17 @@ export default function App() {
   const [showWake, setShowWake] = useState(false);
   const [clockOffset, setClockOffset] = useState(0);
   const [now, setNow] = useState(Date.now());
+  const [ageOk, setAgeOk] = useState(() => localStorage.getItem("mhmrAgeGate") === "confirmed");
+  const [online, setOnline] = useState(true);
+  const [showAbout, setShowAbout] = useState(false);
+  const [legalPage, setLegalPage] = useState(null);
+  const [cardMenu, setCardMenu] = useState(null);
+  const [playerMenu, setPlayerMenu] = useState(null);
+  const [hiddenCards, setHiddenCards] = useState(() => readList("mhmrHiddenCards"));
+  const [blockedPlayers, setBlockedPlayers] = useState(() => readList("mhmrBlockedPlayers"));
+  const [kickedMessage, setKickedMessage] = useState("");
+  const [deviceId] = useState(getDeviceId);
+  const lastResultRef = useRef(null);
 
   const me = room?.players.find((player) => player.id === playerId);
   const judgeId = room?.currentJudge?.id;
@@ -53,6 +72,11 @@ export default function App() {
   const secondsLeft = speedActive ? Math.max(0, Math.ceil((room.roundDeadline - serverNow) / 1000)) : 30;
   const judgeSecondsLeft = room?.judgeSkipAt ? Math.max(0, Math.ceil((room.judgeSkipAt - serverNow) / 1000)) : null;
   const ticking = speedActive || Boolean(room?.judgeSkipAt) || room?.roundWinner?.steal?.status === "pending";
+  const hiddenSet = useMemo(() => new Set(hiddenCards), [hiddenCards]);
+  const blockedSet = useMemo(() => new Set(blockedPlayers), [blockedPlayers]);
+  const nameOf = useCallback((player) => (player && blockedSet.has(player.id) ? "Blocked player" : player?.name), [blockedSet]);
+  const isHiddenCard = (card) => Boolean(card?.text) && hiddenSet.has(cardKey(card.text));
+  const openCardMenu = (card) => () => setCardMenu(card);
 
   const applyRoom = useCallback((nextRoom) => {
     setClockOffset(nextRoom.serverNow ? nextRoom.serverNow - Date.now() : 0);
@@ -171,6 +195,50 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [error]);
 
+  // Native app setup: status bar, splash screen, keyboard, network, coming back from the background.
+  useEffect(() => initNative({
+    onResume: () => {
+      if (!socket.connected) socket.connect();
+      else rejoin(true);
+    },
+    onNetworkChange: (isOnline) => {
+      setOnline(isOnline);
+      if (isOnline && !socket.connected) socket.connect();
+    }
+  }), [rejoin]);
+
+  // Keep the screen awake while you're in a room.
+  useEffect(() => {
+    setKeepAwake(Boolean(room));
+    return undefined;
+  }, [room]);
+
+  // The host removed you from the room.
+  useEffect(() => {
+    const onKicked = () => {
+      haptics.error();
+      localStorage.removeItem("mhhrPlayerId");
+      localStorage.removeItem("mhhrRoomCode");
+      setPlayerId(null);
+      setRoom(null);
+      setSelectedCards([]);
+      setKickedMessage("The host removed you from that room.");
+    };
+    socket.on("kicked", onKicked);
+    return () => socket.off("kicked", onKicked);
+  }, []);
+
+  // Haptics when a round result or the game result comes in.
+  useEffect(() => {
+    if (!room) return;
+    const key = room.phase === "gameOver" ? `game-${room.winner?.id}` : room.phase === "roundResult" ? `round-${room.roundNumber}` : null;
+    if (!key || lastResultRef.current === key) return;
+    lastResultRef.current = key;
+    const iWon = room.phase === "gameOver" ? room.winner?.id === playerId : room.roundWinner?.playerId === playerId;
+    if (iWon) haptics.success();
+    else haptics.tap("light");
+  }, [room, playerId]);
+
   const selectedPacks = room?.selectedPacks || ["main"];
   const judgeReminder = useMemo(() => {
     if (room?.activeHouseRule?.id === "worst_answer") return "Pick the worst answer.";
@@ -192,13 +260,15 @@ export default function App() {
 
   function createRoom() {
     if (!name.trim()) return setError("Enter a display name first.");
-    call("createRoom", { name });
+    setKickedMessage("");
+    call("createRoom", { name, deviceId });
   }
 
   function joinRoom() {
     if (!name.trim()) return setError("Enter a display name first.");
     if (joinCode.trim().length < 5) return setError("Enter the 5-character room code.");
-    call("joinRoom", { name, roomCode: joinCode });
+    setKickedMessage("");
+    call("joinRoom", { name, roomCode: joinCode, deviceId });
   }
 
   function togglePack(pack) {
@@ -258,6 +328,7 @@ export default function App() {
 
   function pickCard(cardId) {
     if (isJudge || room.phase !== "playing" || hasSubmitted) return;
+    haptics.select();
     setSelectedCards((current) => {
       if (current.includes(cardId)) return current.filter((id) => id !== cardId);
       return [...current, cardId].slice(-requiredCards);
@@ -269,7 +340,51 @@ export default function App() {
       setError(`Select ${requiredCards} card${requiredCards > 1 ? "s" : ""}.`);
       return;
     }
+    haptics.tap("medium");
     call("submitCard", { cardIds: selectedCards });
+  }
+
+  function pickWinner(submissionId) {
+    haptics.tap("heavy");
+    call("pickWinner", { submissionId });
+  }
+
+  function hideCard(card) {
+    const next = Array.from(new Set([...hiddenCards, cardKey(card.text)])).slice(-500);
+    setHiddenCards(next);
+    localStorage.setItem("mhmrHiddenCards", JSON.stringify(next));
+  }
+
+  function reportCard(card, reason) {
+    hideCard(card);
+    haptics.warning();
+    socket.emit("reportCard", { text: card.text, reason }, () => {});
+  }
+
+  function blockPlayer(player) {
+    const next = Array.from(new Set([...blockedPlayers, player.id])).slice(-200);
+    setBlockedPlayers(next);
+    localStorage.setItem("mhmrBlockedPlayers", JSON.stringify(next));
+    if (isHost && player.id !== playerId) call("kickPlayer", { playerId: player.id });
+  }
+
+  function unblockPlayer(player) {
+    const next = blockedPlayers.filter((id) => id !== player.id);
+    setBlockedPlayers(next);
+    localStorage.setItem("mhmrBlockedPlayers", JSON.stringify(next));
+  }
+
+  function kickPlayer(player) {
+    if (window.confirm(`Remove ${nameOf(player)} from the room? They won't be able to rejoin.`)) {
+      call("kickPlayer", { playerId: player.id });
+    }
+  }
+
+  function resetSafety() {
+    setHiddenCards([]);
+    setBlockedPlayers([]);
+    localStorage.removeItem("mhmrHiddenCards");
+    localStorage.removeItem("mhmrBlockedPlayers");
   }
 
   function endRound() {
@@ -296,11 +411,54 @@ export default function App() {
   }
 
   // "Connection lost" only after we had a connection. Before the first connection, say what is going on.
-  const connectionBanner = !connected && (everConnected ? (
+  const connectionBanner = !online ? (
+    <div className="connection-banner offline" role="status">You're offline. Check your Wi-Fi or cellular connection and we'll reconnect automatically.</div>
+  ) : !connected && (everConnected ? (
     <div className="connection-banner" role="status">Connection lost. Reconnecting...</div>
   ) : showWake && (
     <div className="connection-banner waking" role="status">Connecting to the game server... it naps when nobody is playing, so the first connection can take up to a minute.</div>
   ));
+
+  const overlays = (
+    <>
+      <AboutSheet
+        open={showAbout}
+        onClose={() => setShowAbout(false)}
+        onOpenLegal={setLegalPage}
+        hiddenCount={hiddenCards.length}
+        blockedCount={blockedPlayers.length}
+        onResetSafety={resetSafety}
+      />
+      <CardActionsSheet
+        key={cardMenu?.id || cardMenu?.text || "none"}
+        card={cardMenu}
+        isCustom={(room?.selectedPacks || []).some((pack) => pack.startsWith("custom-"))}
+        onHide={hideCard}
+        onReport={reportCard}
+        onClose={() => setCardMenu(null)}
+      />
+      <PlayerSheet
+        player={playerMenu}
+        isHost={isHost}
+        isSelf={playerMenu?.id === playerId}
+        isBlocked={playerMenu ? blockedSet.has(playerMenu.id) : false}
+        onBlock={blockPlayer}
+        onUnblock={unblockPlayer}
+        onKick={kickPlayer}
+        onClose={() => setPlayerMenu(null)}
+      />
+      <LegalViewer page={legalPage} onClose={() => setLegalPage(null)} />
+    </>
+  );
+
+  if (!ageOk) {
+    return (
+      <>
+        <AgeGate onConfirm={() => setAgeOk(true)} onOpenLegal={setLegalPage} />
+        <LegalViewer page={legalPage} onClose={() => setLegalPage(null)} />
+      </>
+    );
+  }
 
   if (!room) {
     return (
@@ -309,21 +467,44 @@ export default function App() {
         <section className="brand-lockup">
           <p className="eyebrow">Adult party card game</p>
           <h1>My House My Rules</h1>
-          <p>Play with friends in the same room or across tabs. Original cards, anonymous chaos, house rules.</p>
+          <p>Play with friends on your phones. Original cards, anonymous chaos, house rules.</p>
         </section>
         <section className="panel entry-panel">
           <label>
             Display name
-            <input value={name} onChange={(event) => setName(event.target.value)} maxLength={24} placeholder="Your table name" />
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={24}
+              placeholder="Your table name"
+              autoComplete="nickname"
+              autoCorrect="off"
+              enterKeyHint="done"
+            />
           </label>
           <button type="button" onClick={createRoom}>Create Room</button>
           <div className="join-row">
-            <input value={joinCode} onChange={(event) => setJoinCode(event.target.value.toUpperCase())} maxLength={5} placeholder="CODE" />
+            <input
+              value={joinCode}
+              onChange={(event) => setJoinCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+              onKeyDown={(event) => { if (event.key === "Enter") joinRoom(); }}
+              maxLength={5}
+              placeholder="CODE"
+              aria-label="Room code"
+              autoCapitalize="characters"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              enterKeyHint="go"
+            />
             <button type="button" onClick={joinRoom}>Join</button>
           </div>
           <p className="disclaimer">Some packs are made for adults. Keep it fun, consensual, and 18+ when After Dark is on.</p>
+          {kickedMessage && <p className="error">{kickedMessage}</p>}
           {error && <p className="error">{error}</p>}
         </section>
+        <button type="button" className="link-button about-link" onClick={() => setShowAbout(true)}>About, safety &amp; privacy</button>
+        {overlays}
       </main>
     );
   }
@@ -332,8 +513,9 @@ export default function App() {
     return (
       <>
         {connectionBanner}
-        <WaitingRoom room={room} onExit={leaveGame} />
+        <WaitingRoom room={room} onExit={leaveGame} nameOf={nameOf} onPlayer={setPlayerMenu} onAbout={() => setShowAbout(true)} />
         {error && <div className="toast">{error}</div>}
+        {overlays}
       </>
     );
   }
@@ -350,6 +532,10 @@ export default function App() {
           onImportPack={importCustomPack}
           onStart={() => call("startGame")}
           onHouseRule={() => call("activateHouseRule")}
+          onExit={leaveGame}
+          onAbout={() => setShowAbout(true)}
+          nameOf={nameOf}
+          onPlayer={setPlayerMenu}
         />
         <WarningModal
           open={showWarning}
@@ -364,6 +550,7 @@ export default function App() {
           }}
         />
         {error && <div className="toast">{error}</div>}
+        {overlays}
       </>
     );
   }
@@ -375,6 +562,7 @@ export default function App() {
         <div className="top-actions">
           <RoomCode code={room.roomCode} />
           <button className="exit-button" type="button" onClick={leaveGame}>Exit Game</button>
+          <button className="exit-button icon-button" type="button" aria-label="About and safety" onClick={() => setShowAbout(true)}>i</button>
           {isHost && room.phase === "playing" && !room.activeHouseRule && room.submittedCount === 0 && (
             <button className="exit-button" type="button" onClick={() => call("activateHouseRule")}>House Rule</button>
           )}
@@ -382,7 +570,7 @@ export default function App() {
             <button className="exit-button" type="button" onClick={endRound}>End Round</button>
           )}
         </div>
-        <Scoreboard players={room.players} judgeId={judgeId} />
+        <Scoreboard players={room.players} judgeId={judgeId} nameOf={nameOf} onPlayer={setPlayerMenu} />
       </header>
 
       <RuleBanner rule={room.activeHouseRule} />
@@ -398,7 +586,7 @@ export default function App() {
 
       <section className="round-info">
         <span>Round {room.roundNumber}</span>
-        <strong>{room.currentJudge?.name} is judge</strong>
+        <strong>{nameOf(room.players.find((player) => player.id === judgeId)) || room.currentJudge?.name} is judge</strong>
       </section>
       <SubmissionStatus room={room} />
       {room.phase === "roundResult" && (
@@ -406,7 +594,7 @@ export default function App() {
       )}
 
       <section className="table">
-        <PromptCard prompt={room.currentPrompt} />
+        <PromptCard prompt={room.currentPrompt} onMenu={openCardMenu(room.currentPrompt)} hiddenByYou={isHiddenCard(room.currentPrompt)} />
       </section>
 
       {room.phase === "playing" && (
@@ -424,6 +612,8 @@ export default function App() {
                     card={card}
                     selected={selectedCards.includes(card.id)}
                     onClick={() => pickCard(card.id)}
+                    onMenu={openCardMenu(card)}
+                    hiddenByYou={isHiddenCard(card)}
                   />
                 ))}
               </div>
@@ -444,10 +634,10 @@ export default function App() {
                 <span>Answer {index + 1}</span>
                 <div className="submission-cards">
                   {submission.cards.map((card) => (
-                    <AnswerCard key={card.id} card={card} />
+                    <AnswerCard key={card.id} card={card} onMenu={openCardMenu(card)} hiddenByYou={isHiddenCard(card)} />
                   ))}
                 </div>
-                {isJudge && <button type="button" onClick={() => call("pickWinner", { submissionId: submission.id })}>Pick winner</button>}
+                {isJudge && <button type="button" onClick={() => pickWinner(submission.id)}>Pick winner</button>}
               </div>
             ))}
           </div>
@@ -457,10 +647,10 @@ export default function App() {
       {room.phase === "roundResult" && (
         <section className="result-panel">
           <p className="eyebrow">Round winner</p>
-          <h2>{room.roundWinner?.playerName}</h2>
+          <h2>{nameOf(room.players.find((player) => player.id === room.roundWinner?.playerId)) || room.roundWinner?.playerName}</h2>
           <div className="submission-cards">
             {room.roundWinner?.submission.cards.map((card) => (
-              <AnswerCard key={card.id} card={card} />
+              <AnswerCard key={card.id} card={card} onMenu={openCardMenu(card)} hiddenByYou={isHiddenCard(card)} />
             ))}
           </div>
           {(isHost || isJudge) && room.roundWinner?.steal?.status !== "pending" && (
@@ -469,8 +659,22 @@ export default function App() {
         </section>
       )}
 
-      <WinnerModal winner={room.winner} players={room.players} onNewGame={newGame} />
+      <WinnerModal winner={room.winner} players={room.players} nameOf={nameOf} onNewGame={newGame} />
       {error && <div className="toast">{error}</div>}
+      {overlays}
     </main>
   );
+}
+
+function readList(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+function cardKey(text) {
+  return String(text || "").trim().toLowerCase();
 }

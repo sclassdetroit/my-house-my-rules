@@ -1,0 +1,28 @@
+{
+  "appId": "com.myhousemyrules.app",
+  "appName": "My House My Rules",
+  "webDir": "dist",
+  "backgroundColor": "#08080b",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#08080b",
+    "scheme": "My House My Rules",
+    "limitsNavigationsToAppBoundDomains": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "launchShowDuration": 3000,
+      "backgroundColor": "#08080b",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "overlaysWebView": true
+    },
+    "Keyboard": {
+      "resize": "native",
+      "resizeOnFullScreen": true
+    }
+  }
+}

@@ -798,3 +798,422 @@ button.submitted {
   justify-content: center;
   padding-bottom: calc(1rem + env(safe-area-inset-bottom));
 }
+
+/* ---------- iOS app polish (safe areas, sheets, safety tools) ---------- */
+
+html {
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+button,
+.card,
+.room-code,
+.waiting-code {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea {
+  /* 16px+ stops iOS from zooming in when a field gets focus. */
+  font-size: max(16px, 1rem);
+}
+
+/* Room under the status bar / Dynamic Island on every screen, and above the home indicator. */
+.screen {
+  padding-top: calc(1rem + env(safe-area-inset-top));
+  padding-left: calc(1rem + env(safe-area-inset-left));
+  padding-right: calc(1rem + env(safe-area-inset-right));
+}
+
+.connection-banner {
+  top: env(safe-area-inset-top);
+}
+
+.connection-banner.offline {
+  background: #6f6f79;
+  color: #fff;
+}
+
+/* Lobby: the host panel flows with the page (it used to be pinned over the title and player list on phones).
+   Only the Start button stays pinned to the bottom. */
+.lobby-screen {
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+}
+
+.lobby-screen.has-host-bar {
+  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom));
+}
+
+.lobby-screen .host-controls {
+  position: static;
+}
+
+.lobby-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.lobby-top .room-code {
+  margin-right: auto;
+}
+
+.lobby-panel h1 {
+  font-size: clamp(2.6rem, 13vw, 6rem);
+}
+
+.host-controls .eyebrow {
+  margin: 0;
+}
+
+.host-start-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 12;
+  padding: 0.75rem calc(1rem + env(safe-area-inset-right)) calc(0.75rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+  background: rgba(8, 8, 11, 0.92);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.host-start-bar button {
+  width: 100%;
+}
+
+.keyboard-open .host-start-bar,
+.keyboard-open .hand-dock {
+  display: none;
+}
+
+/* Player rows and score pills are tappable (block / remove). */
+button.player-row,
+button.score-pill {
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  box-shadow: none;
+  color: inherit;
+  font-weight: inherit;
+  text-transform: none;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 0.7rem;
+}
+
+button.score-pill {
+  width: auto;
+}
+
+.row-more {
+  margin-left: auto;
+  color: #8d8d99;
+  letter-spacing: 0.1em;
+  font-size: 0.8rem;
+}
+
+.icon-button {
+  min-width: 40px;
+  padding: 0.55rem 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 1rem;
+  text-transform: none;
+}
+
+/* Cards: report / hide flag. */
+.card-wrap {
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+
+.card-flag {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 5;
+  min-height: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.95rem;
+  line-height: 1;
+  background: rgba(0, 0, 0, 0.35);
+  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: none;
+  text-transform: none;
+}
+
+.card-wrap-answer .card-flag {
+  background: rgba(0, 0, 0, 0.12);
+  color: rgba(0, 0, 0, 0.55);
+  border-color: rgba(0, 0, 0, 0.15);
+}
+
+.card.card-muted .card-text {
+  color: #8d8d99;
+  font-style: italic;
+}
+
+/* Bottom sheets (about, card options, player options). */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  align-items: end;
+  background: rgba(0, 0, 0, 0.6);
+  animation: fade-in 0.15s ease;
+}
+
+.sheet {
+  width: min(560px, 100%);
+  max-height: calc(100dvh - env(safe-area-inset-top) - 1rem);
+  overflow-y: auto;
+  margin: 0 auto;
+  display: grid;
+  gap: 0.9rem;
+  padding: 1rem calc(1rem + env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+  border-radius: 22px 22px 0 0;
+  background: #15151b;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.5);
+  animation: sheet-up 0.22s ease;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 1.15rem;
+}
+
+.small-button {
+  min-height: 36px;
+  padding: 0.4rem 0.9rem;
+  font-size: 0.8rem;
+}
+
+.sheet-actions {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.sheet-label {
+  margin: 0;
+  color: #cfcfd8;
+  font-size: 0.92rem;
+}
+
+.sheet-quote {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border-radius: 14px;
+  background: #f7f7f2;
+  color: #111;
+  font-weight: 900;
+}
+
+.button-link {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  border-radius: 14px;
+  color: #fff;
+  font-weight: 900;
+  text-decoration: none;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.about-sheet section h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.85rem;
+  color: #ff6b93;
+  text-transform: uppercase;
+}
+
+.about-sheet section p,
+.about-sheet section li {
+  margin: 0 0 0.5rem;
+  color: #d7d7df;
+  font-size: 0.92rem;
+}
+
+.about-sheet ul {
+  margin: 0 0 0.5rem;
+  padding-left: 1.1rem;
+}
+
+.about-sheet a {
+  color: #ff9ab6;
+}
+
+.about-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.about-brand img {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+}
+
+.about-brand div {
+  display: grid;
+}
+
+.about-brand span {
+  color: #aaaab6;
+  font-size: 0.85rem;
+}
+
+.about-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.fine-print {
+  margin: 0;
+  color: #9a9aa6;
+  font-size: 0.8rem;
+}
+
+.link-button {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  color: #ff9ab6;
+  font-weight: 700;
+  text-transform: none;
+  text-decoration: underline;
+}
+
+.about-link {
+  justify-self: center;
+  padding: 0.6rem;
+}
+
+.legal-sheet {
+  height: calc(100dvh - env(safe-area-inset-top) - 0.5rem);
+  grid-template-rows: auto 1fr auto;
+}
+
+.legal-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.legal-link {
+  color: #ff9ab6;
+  text-align: center;
+  font-size: 0.85rem;
+}
+
+/* First-launch 18+ gate. */
+.age-gate {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  text-align: center;
+  max-width: 560px;
+}
+
+.age-gate h1 {
+  margin: 0;
+  font-size: clamp(2.2rem, 10vw, 3.4rem);
+  line-height: 0.95;
+  text-transform: uppercase;
+}
+
+.age-gate p {
+  margin: 0;
+  color: #d7d7df;
+}
+
+.age-logo {
+  width: 112px;
+  height: 112px;
+  border-radius: 26px;
+}
+
+.age-actions {
+  width: 100%;
+  display: grid;
+  gap: 0.7rem;
+}
+
+@keyframes sheet-up {
+  from { transform: translateY(40px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .sheet-backdrop {
+    animation: none;
+  }
+}
+
+@media (min-width: 760px) {
+  .lobby-screen .host-controls {
+    position: sticky;
+  }
+
+  .lobby-top {
+    grid-column: 1 / -1;
+  }
+
+  .host-start-bar {
+    position: static;
+    grid-column: 2;
+    padding: 0;
+    background: none;
+    border: 0;
+  }
+
+  .lobby-screen.has-host-bar {
+    padding-bottom: 1rem;
+  }
+
+  .sheet-backdrop {
+    align-items: center;
+  }
+
+  .sheet {
+    border-radius: 22px;
+  }
+}

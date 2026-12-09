@@ -1,0 +1,106 @@
+name: iOS simulator build
+
+# Proves the iOS app compiles (unsigned, for the simulator), boots it, and saves a screenshot.
+# Needs no Apple account or secrets.
+on:
+  push:
+    branches: [main, "homey/ios-app"]
+    paths:
+      - "client/**"
+      - ".github/workflows/ios-simulator.yml"
+  pull_request:
+    paths:
+      - "client/**"
+      - ".github/workflows/ios-simulator.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: client
+    env:
+      VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL || 'https://my-house-my-rules.onrender.com' }}
+      VITE_WEB_URL: ${{ vars.VITE_WEB_URL || 'https://whimsical-pika-395013.netlify.app' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Build web app and copy it into the iOS project
+        run: |
+          npx vite build
+          npx cap sync ios
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build for the iOS simulator (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*deprecated|BUILD (SUCCEEDED|FAILED)|\*\* " || true
+          grep -q "BUILD SUCCEEDED" "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Boot a simulator, install, launch, screenshot
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/App.app"
+          test -d "$APP"
+          # Prefer the largest current iPhone (6.9" class) for App Store-sized screenshots.
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = [d for runtime, ds in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for d in ds]
+          for wanted in ("iPhone 18 Pro Max", "iPhone 17 Pro Max", "Pro Max", "iPhone"):
+              match = [d for d in devices if wanted in d["name"]]
+              if match:
+                  print(match[-1]["udid"]); break
+          ')
+          echo "Simulator: $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" com.myhousemyrules.app
+          sleep 15
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screenshots/simulator-first-launch.png"
+          # Fail if the app crashed on launch.
+          xcrun simctl spawn "$UDID" launchctl list | grep -q com.myhousemyrules.app
+          sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/screenshots/simulator-first-launch.png"
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore

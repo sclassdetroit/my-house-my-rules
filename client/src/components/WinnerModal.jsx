@@ -1,14 +1,15 @@
-export default function WinnerModal({ winner, players, onNewGame }) {
+export default function WinnerModal({ winner, players, nameOf = (player) => player.name, onNewGame }) {
   if (!winner) return null;
+  const winnerPlayer = players.find((player) => player.id === winner.id);
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true">
       <div className="modal winner-modal">
         <p className="eyebrow">House Champion</p>
-        <h2>{winner.name} wins!</h2>
+        <h2>{winnerPlayer ? nameOf(winnerPlayer) : winner.name} wins!</h2>
         <div className="final-scores">
           {players.map((player) => (
             <span key={player.id}>
-              {player.name} <b>{player.score}</b>
+              {nameOf(player)} <b>{player.score}</b>
             </span>
           ))}
         </div>
