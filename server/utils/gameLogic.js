@@ -36,10 +36,12 @@ export function makeRoomCode(existingCodes) {
   return code;
 }
 
-export function makePlayer({ id, socketId, name, isHost = false }) {
+export function makePlayer({ id, socketId, name, isHost = false, deviceId = null }) {
   return {
     id,
     socketId,
+    // Random per-install id from the client, used only so a removed player can't rejoin the same room.
+    deviceId: deviceId ? String(deviceId).slice(0, 64) : null,
     name: String(name || "Player").trim().slice(0, 24) || "Player",
     score: 0,
     hand: [],
@@ -73,7 +75,11 @@ export function createRoom({ roomCode, host }) {
     winner: null,
     roundWinner: null,
     targetScore: 7,
-    emptySince: null
+    emptySince: null,
+    // Safety: players the host removed, and card texts that someone reported (removed for this room).
+    bannedPlayerIds: [],
+    bannedDeviceIds: [],
+    bannedCards: []
   };
 }
 
@@ -89,10 +95,14 @@ export function publicRoom(room, viewerId = null) {
     blackDeck: undefined,
     whiteDeck: undefined,
     discardPile: undefined,
+    bannedPlayerIds: undefined,
+    bannedDeviceIds: undefined,
+    bannedCards: undefined,
     availablePacks: getAvailablePacks(room),
     players: room.players.map((player) => ({
       ...player,
       socketId: undefined,
+      deviceId: undefined,
       disconnectedAt: undefined,
       hand: player.id === viewerId ? player.hand : []
     })),
@@ -174,7 +184,8 @@ export function addLatePlayer(room, player) {
 export function buildDecks(room) {
   const packs = room.selectedPacks.length ? room.selectedPacks : ["main"];
   const availablePacks = getPackMap(room);
-  const whiteCards = packs.flatMap((pack) => availablePacks[pack]?.whiteCards || []);
+  const banned = bannedSet(room);
+  const whiteCards = packs.flatMap((pack) => availablePacks[pack]?.whiteCards || []).filter((text) => !banned.has(cardKey(text)));
   const blackDeck = makeBlackDeck(room);
   console.log("[packs] selected", packs.join(", "));
   console.log("[packs] card counts", { blackCards: blackDeck.length, whiteCards: whiteCards.length });
@@ -517,7 +528,8 @@ function beginRound(room) {
 function makeBlackDeck(room) {
   const packs = room.selectedPacks.length ? room.selectedPacks : ["main"];
   const availablePacks = getPackMap(room);
-  const blackCards = packs.flatMap((pack) => availablePacks[pack]?.blackCards || []);
+  const banned = bannedSet(room);
+  const blackCards = packs.flatMap((pack) => availablePacks[pack]?.blackCards || []).filter((text) => !banned.has(cardKey(text)));
   return shuffle(blackCards.map((text, index) => ({ id: `b-${index}-${hash(text)}`, text })));
 }
 
@@ -624,4 +636,83 @@ export function tickRoom(room, now = Date.now()) {
     }
   }
   return false;
+}
+
+function cardKey(text) {
+  return String(text || "").trim().toLowerCase();
+}
+
+function bannedSet(room) {
+  return new Set((room.bannedCards || []).map(cardKey));
+}
+
+// Someone reported a card: take it out of this room for everyone (decks, discard pile, hands).
+// Returns what happened so the client can tell the reporter.
+export function reportCard(room, text) {
+  const key = cardKey(text);
+  if (!key) throw new Error("Which card?");
+  room.bannedCards = room.bannedCards || [];
+  if (!room.bannedCards.some((item) => cardKey(item) === key)) room.bannedCards.push(String(text).trim().slice(0, 500));
+  const keep = (card) => cardKey(card.text) !== key;
+  room.whiteDeck = (room.whiteDeck || []).filter(keep);
+  room.blackDeck = (room.blackDeck || []).filter(keep);
+  room.discardPile = (room.discardPile || []).filter(keep);
+  let replacedInHands = 0;
+  if (room.phase !== "lobby") {
+    for (const player of room.players) {
+      const before = player.hand.length;
+      player.hand = player.hand.filter(keep);
+      replacedInHands += before - player.hand.length;
+    }
+    if (replacedInHands) refillHands(room);
+  }
+  let promptReplaced = false;
+  if (room.currentPrompt && cardKey(room.currentPrompt.text) === key && room.phase === "playing" && !room.submissions.length) {
+    room.currentPrompt = drawPrompt(room);
+    promptReplaced = true;
+  }
+  room.notice = "A card was reported and removed from this game.";
+  return { replacedInHands, promptReplaced };
+}
+
+// The host removed a player. Their cards go to the discard pile and they can't rejoin this room.
+export function removePlayer(room, playerId, { ban = false } = {}) {
+  const index = room.players.findIndex((player) => player.id === playerId);
+  if (index < 0) return null;
+  const player = room.players[index];
+  const judge = getJudge(room);
+  const wasJudge = judge?.id === playerId;
+  const inRound = room.phase === "playing" || room.phase === "judging";
+
+  if (ban) {
+    room.bannedPlayerIds = [...(room.bannedPlayerIds || []), player.id];
+    if (player.deviceId) room.bannedDeviceIds = [...(room.bannedDeviceIds || []), player.deviceId];
+  }
+  if (room.phase !== "lobby") {
+    room.discardPile.push(...player.hand);
+    if (room.phase !== "roundResult" && room.phase !== "gameOver") {
+      room.discardPile.push(...room.submissions.filter((s) => s.playerId === playerId).flatMap((s) => s.cards));
+      room.submissions = room.submissions.filter((s) => s.playerId !== playerId);
+    }
+  }
+  room.players.splice(index, 1);
+  if (index < room.currentJudgeIndex) room.currentJudgeIndex -= 1;
+  if (room.players.length) room.currentJudgeIndex %= room.players.length;
+  else room.currentJudgeIndex = 0;
+  if (room.hostId === playerId) transferHost(room);
+  room.emptySince = room.players.some((p) => p.connected) ? null : Date.now();
+
+  if (inRound && wasJudge && room.players.length) {
+    // Fresh round with the next player online as judge; everyone gets their played cards back.
+    returnSubmittedCards(room);
+    const next = room.players.findIndex((p, i) => i >= room.currentJudgeIndex && p.connected && !p.sitOut);
+    room.currentJudgeIndex = next >= 0 ? next : Math.max(0, room.players.findIndex((p) => p.connected));
+    room.activeHouseRule = null;
+    beginRound(room);
+    room.notice = `${player.name} was removed by the host. New round!`;
+  } else {
+    room.notice = `${player.name} was removed by the host.`;
+    checkSubmissionsComplete(room);
+  }
+  return player;
 }

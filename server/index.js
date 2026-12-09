@@ -19,6 +19,8 @@ import {
   pickWinner,
   publicRoom,
   reconnectPlayer,
+  removePlayer,
+  reportCard,
   skipJudge,
   startGame,
   stealPoint,
@@ -31,7 +33,10 @@ const allowedOriginPatterns = [
   /^http:\/\/localhost:\d+$/,
   /^http:\/\/127\.0\.0\.1:\d+$/,
   /^https:\/\/[a-z0-9-]+\.netlify\.app$/,
-  /^https:\/\/[a-z0-9-]+\.onrender\.com$/
+  /^https:\/\/[a-z0-9-]+\.onrender\.com$/,
+  // The iOS app (Capacitor) loads its bundled web files from this origin.
+  /^capacitor:\/\/localhost$/,
+  /^ionic:\/\/localhost$/
 ];
 const app = express();
 const server = http.createServer(app);
@@ -77,10 +82,10 @@ app.get("/packs", (_req, res) => {
 });
 
 io.on("connection", (socket) => {
-  socket.on("createRoom", ({ name }, callback) => {
+  socket.on("createRoom", ({ name, deviceId }, callback) => {
     try {
       const roomCode = makeRoomCode(rooms);
-      const host = makePlayer({ id: crypto.randomUUID(), socketId: socket.id, name, isHost: true });
+      const host = makePlayer({ id: crypto.randomUUID(), socketId: socket.id, name, isHost: true, deviceId });
       const room = createRoom({ roomCode, host });
       rooms.set(roomCode, room);
       socket.join(roomCode);
@@ -93,12 +98,13 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("joinRoom", ({ roomCode, name }, callback) => {
+  socket.on("joinRoom", ({ roomCode, name, deviceId }, callback) => {
     try {
       const code = String(roomCode || "").trim().toUpperCase();
       const room = rooms.get(code);
       if (!room) throw new Error("Room not found.");
-      const player = makePlayer({ id: crypto.randomUUID(), socketId: socket.id, name });
+      if (deviceId && room.bannedDeviceIds?.includes(String(deviceId))) throw new Error("The host removed you from this room.");
+      const player = makePlayer({ id: crypto.randomUUID(), socketId: socket.id, name, deviceId });
       // Works in the lobby and in a game that is already running (late joiners sit out the current round).
       addLatePlayer(room, player);
       socket.join(code);
@@ -116,6 +122,7 @@ io.on("connection", (socket) => {
     try {
       const room = rooms.get(String(roomCode || "").trim().toUpperCase());
       if (!room) throw new Error("Room not found.");
+      if (room.bannedPlayerIds?.includes(playerId)) throw new Error("The host removed you from this room.");
       const player = reconnectPlayer(room, { playerId, socketId: socket.id });
       if (!player) throw new Error("Player not found.");
       maybeStartWaitingRound(room);
@@ -226,6 +233,46 @@ io.on("connection", (socket) => {
       io.to(room.roomCode).emit("dealCards");
       emitRoom(room);
       callback?.({ ok: true });
+    });
+  });
+
+  // Safety tools (App Store guideline 1.2): the host can remove a player, anyone can report a card.
+  socket.on("kickPlayer", ({ playerId }, callback) => {
+    withRoom(socket, callback, (room, player) => {
+      requireHost(room, player);
+      if (playerId === player.id) throw new Error("You can't remove yourself. Use Exit Game instead.");
+      const target = room.players.find((p) => p.id === playerId);
+      if (!target) throw new Error("That player already left.");
+      const targetSocketId = target.socketId;
+      removePlayer(room, playerId, { ban: true });
+      console.log("[safety] player removed", { room: room.roomCode, name: target.name });
+      if (targetSocketId) {
+        io.to(targetSocketId).emit("kicked", { roomCode: room.roomCode });
+        const targetSocket = io.sockets.sockets.get(targetSocketId);
+        if (targetSocket) {
+          targetSocket.leave(room.roomCode);
+          targetSocket.data.roomCode = null;
+          targetSocket.data.playerId = null;
+        }
+      }
+      emitRoom(room);
+      callback?.({ ok: true });
+    });
+  });
+
+  socket.on("reportCard", ({ text, reason }, callback) => {
+    withRoom(socket, callback, (room, player) => {
+      const result = reportCard(room, text);
+      // Shows up in the Render logs so reports can be reviewed and bad cards removed from the built-in packs.
+      console.log("[report] card reported", {
+        room: room.roomCode,
+        reporter: player.name,
+        reason: String(reason || "").slice(0, 200),
+        text: String(text || "").slice(0, 300),
+        packs: room.selectedPacks
+      });
+      emitRoom(room);
+      callback?.({ ok: true, ...result });
     });
   });
 
