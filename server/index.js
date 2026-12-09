@@ -8,15 +8,20 @@ import {
   activateHouseRule,
   advanceAfterResult,
   createRoom,
+  endRound,
   handleDisconnect,
   getPackMap,
+  leaveLobby,
   makePlayer,
   makeRoomCode,
   pickWinner,
   publicRoom,
   reconnectPlayer,
+  skipJudge,
   startGame,
-  submitCards
+  stealPoint,
+  submitCards,
+  tickRoom
 } from "./utils/gameLogic.js";
 
 const PORT = process.env.PORT || 3001;
@@ -145,7 +150,6 @@ io.on("connection", (socket) => {
   socket.on("activateHouseRule", (_payload, callback) => {
     withRoom(socket, callback, (room, player) => {
       requireHost(room, player);
-      if (room.phase !== "playing" && room.phase !== "lobby") throw new Error("House rules can be activated before or during a round.");
       const rule = activateHouseRule(room);
       emitRoom(room);
       callback?.({ ok: true, rule });
@@ -155,7 +159,7 @@ io.on("connection", (socket) => {
   socket.on("startGame", (_payload, callback) => {
     withRoom(socket, callback, (room, player) => {
       requireHost(room, player);
-      if (room.players.length < 2) throw new Error("You need at least 2 players.");
+      if (room.players.filter((p) => p.connected).length < 2) throw new Error("You need at least 2 players online.");
       startGame(room);
       io.to(room.roomCode).emit("dealCards");
       emitRoom(room);
@@ -172,12 +176,40 @@ io.on("connection", (socket) => {
     });
   });
 
-  socket.on("pickWinner", ({ submissionId, stealFromPlayerId }, callback) => {
+  socket.on("pickWinner", ({ submissionId }, callback) => {
     withRoom(socket, callback, (room, player) => {
       const judge = room.players[room.currentJudgeIndex];
       if (judge?.id !== player.id) throw new Error("Only the judge can pick.");
-      pickWinner(room, submissionId, stealFromPlayerId);
+      pickWinner(room, submissionId);
       if (room.phase === "gameOver") io.to(room.roomCode).emit("endGame", { winner: room.winner });
+      emitRoom(room);
+      callback?.({ ok: true });
+    });
+  });
+
+  socket.on("stealPoint", ({ victimId }, callback) => {
+    withRoom(socket, callback, (room, player) => {
+      stealPoint(room, player.id, victimId);
+      if (room.phase === "gameOver") io.to(room.roomCode).emit("endGame", { winner: room.winner });
+      emitRoom(room);
+      callback?.({ ok: true });
+    });
+  });
+
+  // Host tools for when a round gets stuck (for example, the judge dropped off).
+  socket.on("skipJudge", (_payload, callback) => {
+    withRoom(socket, callback, (room, player) => {
+      requireHost(room, player);
+      skipJudge(room);
+      emitRoom(room);
+      callback?.({ ok: true });
+    });
+  });
+
+  socket.on("endRound", (_payload, callback) => {
+    withRoom(socket, callback, (room, player) => {
+      requireHost(room, player);
+      endRound(room);
       emitRoom(room);
       callback?.({ ok: true });
     });
@@ -197,7 +229,8 @@ io.on("connection", (socket) => {
   socket.on("leaveRoom", (_payload, callback) => {
     withRoom(socket, callback, (room) => {
       const roomCode = room.roomCode;
-      handleDisconnect(room, socket.id);
+      if (room.phase === "lobby") leaveLobby(room, socket.data.playerId);
+      else handleDisconnect(room, socket.id);
       socket.leave(roomCode);
       socket.data.roomCode = null;
       socket.data.playerId = null;
@@ -222,6 +255,18 @@ setInterval(() => {
     }
   }
 }, 60 * 1000);
+
+// Speed Round timer, judge-away grace period, and steal timeout all live on the server.
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    try {
+      if (tickRoom(room, now)) emitRoom(room);
+    } catch (error) {
+      console.error("[tick] failed", room.roomCode, error);
+    }
+  }
+}, 500);
 
 function withRoom(socket, callback, handler) {
   try {

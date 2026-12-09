@@ -5,6 +5,13 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cardsDir = path.join(__dirname, "..", "cards");
 
+const HAND_SIZE = 7;
+const SPEED_ROUND_MS = 30 * 1000;
+// How long a judge can be offline before the game moves on without them.
+export const JUDGE_GRACE_MS = Number(process.env.JUDGE_GRACE_MS) || 45 * 1000;
+// How long the round winner has to choose who to steal from before one is picked for them.
+const STEAL_PICK_MS = Number(process.env.STEAL_PICK_MS) || 20 * 1000;
+
 export const PACKS = {
 
   main: readJson("main.json"),
@@ -56,6 +63,10 @@ export function createRoom({ roomCode, host }) {
     submissions: [],
     roundNumber: 0,
     activeHouseRule: null,
+    pendingRule: null,
+    roundDeadline: null,
+    stealDeadline: null,
+    notice: null,
     phase: "lobby",
     winner: null,
     roundWinner: null,
@@ -66,6 +77,11 @@ export function createRoom({ roomCode, host }) {
 
 export function publicRoom(room, viewerId = null) {
   const judge = getJudge(room);
+  const revealed = room.phase === "roundResult" || room.phase === "gameOver";
+  const showSubmissions = revealed || room.phase === "judging";
+  const submittedIds = new Set(room.submissions.map((submission) => submission.playerId));
+  const roundPlayers = room.players.filter((player) => player.id !== judge?.id && (player.connected || submittedIds.has(player.id)));
+  const inRound = room.phase === "playing" || room.phase === "judging";
   return {
     ...room,
     blackDeck: undefined,
@@ -74,14 +90,26 @@ export function publicRoom(room, viewerId = null) {
     availablePacks: getAvailablePacks(room),
     players: room.players.map((player) => ({
       ...player,
+      socketId: undefined,
+      disconnectedAt: undefined,
       hand: player.id === viewerId ? player.hand : []
     })),
-    submissions: room.submissions.map((submission) => ({
-      ...submission,
-      playerId: room.phase === "roundResult" || room.phase === "gameOver" ? submission.playerId : undefined,
-      playerName: room.phase === "roundResult" || room.phase === "gameOver" ? submission.playerName : undefined
-    })),
-    currentJudge: judge ? { id: judge.id, name: judge.name } : null,
+    // Answers stay hidden until the judge is reading them, and anonymous until the round result.
+    submissions: showSubmissions
+      ? room.submissions.map((submission) => ({
+          ...submission,
+          playerId: revealed ? submission.playerId : undefined,
+          playerName: revealed ? submission.playerName : undefined
+        }))
+      : [],
+    // Who has played a card (not what they played), so everyone can see who the table is waiting on.
+    submittedPlayerIds: inRound ? room.players.filter((player) => submittedIds.has(player.id)).map((player) => player.id) : [],
+    submittedCount: inRound ? submittedIds.size : 0,
+    expectedCount: inRound ? roundPlayers.length : 0,
+    youSubmitted: Boolean(viewerId) && submittedIds.has(viewerId),
+    currentJudge: judge ? { id: judge.id, name: judge.name, connected: judge.connected } : null,
+    judgeSkipAt: inRound && judge && !judge.connected && judge.disconnectedAt ? judge.disconnectedAt + JUDGE_GRACE_MS : null,
+    serverNow: Date.now(),
     you: viewerId
   };
 }
@@ -95,26 +123,29 @@ export function startGame(room) {
   buildDecks(room);
   room.players.forEach((player) => {
     player.score = 0;
-    player.hand = draw(room, 7);
+    player.hand = draw(room, HAND_SIZE);
   });
-  room.currentJudgeIndex = 0;
+  const firstOnline = room.players.findIndex((player) => player.connected);
+  room.currentJudgeIndex = firstOnline >= 0 ? firstOnline : 0;
   room.roundNumber = 0;
   room.winner = null;
-  room.activeHouseRule = null;
-  nextRound(room, { keepRule: false });
+  // A house rule picked in the lobby applies to the first round.
+  room.activeHouseRule = room.pendingRule;
+  room.pendingRule = null;
+  nextRound(room);
 }
 
 export function buildDecks(room) {
   const packs = room.selectedPacks.length ? room.selectedPacks : ["main"];
   const availablePacks = getPackMap(room);
-  const blackCards = packs.flatMap((pack) => availablePacks[pack]?.blackCards || []);
   const whiteCards = packs.flatMap((pack) => availablePacks[pack]?.whiteCards || []);
+  const blackDeck = makeBlackDeck(room);
   console.log("[packs] selected", packs.join(", "));
-  console.log("[packs] card counts", { blackCards: blackCards.length, whiteCards: whiteCards.length });
-  if (!blackCards.length || !whiteCards.length) {
+  console.log("[packs] card counts", { blackCards: blackDeck.length, whiteCards: whiteCards.length });
+  if (!blackDeck.length || !whiteCards.length) {
     throw new Error("Selected packs need at least 1 black card and 1 white card. Add cards to the pack file or select another pack.");
   }
-  room.blackDeck = shuffle(blackCards.map((text, index) => ({ id: `b-${index}-${hash(text)}`, text })));
+  room.blackDeck = blackDeck;
   room.whiteDeck = shuffle(whiteCards.map((text, index) => ({ id: `w-${index}-${hash(text)}`, text })));
   room.discardPile = [];
   console.log("[packs] shuffle complete", { blackDeck: room.blackDeck.length, whiteDeck: room.whiteDeck.length });
@@ -160,8 +191,18 @@ export function addCustomPack(room, input) {
 }
 
 export function activateHouseRule(room) {
-  room.activeHouseRule = HOUSE_RULES[Math.floor(Math.random() * HOUSE_RULES.length)];
-  return room.activeHouseRule;
+  const rule = HOUSE_RULES[Math.floor(Math.random() * HOUSE_RULES.length)];
+  if (room.phase === "lobby") {
+    // Stored for round 1 of the game (the host can re-roll until they start).
+    room.pendingRule = rule;
+    return rule;
+  }
+  if (room.phase !== "playing") throw new Error("House rules can be picked in the lobby or while players are choosing cards.");
+  if (room.activeHouseRule) throw new Error("A house rule is already in play this round.");
+  if (room.submissions.length) throw new Error("Too late, someone already played a card this round.");
+  room.activeHouseRule = rule;
+  if (rule.id === "speed_round") room.roundDeadline = Date.now() + SPEED_ROUND_MS;
+  return rule;
 }
 
 export function submitCards(room, playerId, cardIds) {
@@ -170,18 +211,21 @@ export function submitCards(room, playerId, cardIds) {
   if (!player || judge?.id === playerId || room.phase !== "playing") {
     throw new Error("You cannot submit right now.");
   }
+  if (room.roundDeadline && Date.now() > room.roundDeadline + 750) {
+    throw new Error("Time's up for this round!");
+  }
   if (room.submissions.some((submission) => submission.playerId === playerId)) {
     throw new Error("You already submitted this round.");
   }
 
   const required = room.activeHouseRule?.id === "submit_two" ? 2 : 1;
   const ids = Array.isArray(cardIds) ? cardIds : [cardIds];
-  if (ids.length !== required) {
+  if (ids.length !== required || new Set(ids).size !== ids.length) {
     throw new Error(`Select ${required} card${required > 1 ? "s" : ""}.`);
   }
 
   const selected = ids.map((id) => player.hand.find((card) => card.id === id));
-  if (selected.some(Boolean) === false || selected.some((card) => !card)) {
+  if (selected.some((card) => !card)) {
     throw new Error("That card is not in your hand.");
   }
 
@@ -193,13 +237,10 @@ export function submitCards(room, playerId, cardIds) {
     cards: selected
   });
 
-  const expected = room.players.filter((p) => p.connected && p.id !== judge?.id).length;
-  if (room.submissions.length >= expected) {
-    room.phase = "judging";
-  }
+  checkSubmissionsComplete(room);
 }
 
-export function pickWinner(room, submissionId, stealFromPlayerId = null) {
+export function pickWinner(room, submissionId) {
   if (room.phase !== "judging") {
     throw new Error("Winner can only be picked while judging.");
   }
@@ -212,71 +253,95 @@ export function pickWinner(room, submissionId, stealFromPlayerId = null) {
   const points = room.activeHouseRule?.id === "double_points" ? 2 : 1;
   player.score += points;
 
-  if (room.activeHouseRule?.id === "steal_point") {
-    const victim = room.players.find((p) => p.id === stealFromPlayerId && p.id !== player.id) || room.players.find((p) => p.id !== player.id && p.score > 0);
-    if (victim && victim.score > 0) {
-      victim.score -= 1;
-      player.score += 1;
-    }
-  }
-
   room.roundWinner = {
     playerId: player.id,
     playerName: player.name,
     submission,
-    pointsAwarded: points
+    pointsAwarded: points,
+    steal: null
   };
   room.phase = "roundResult";
+  room.roundDeadline = null;
 
-  if (player.score >= room.targetScore) {
-    room.winner = player;
+  if (room.activeHouseRule?.id === "steal_point") {
+    // Steal a Point: the winner picks who to rob. Nobody else having points is a valid outcome.
+    const candidates = room.players.filter((p) => p.id !== player.id && p.score > 0);
+    if (!candidates.length) {
+      room.roundWinner.steal = {
+        status: "none",
+        message: "Nobody else has any points yet, so there was nothing to steal."
+      };
+    } else if (candidates.length === 1) {
+      applySteal(room, player, candidates[0]);
+    } else {
+      room.roundWinner.steal = { status: "pending", candidateIds: candidates.map((p) => p.id) };
+      room.stealDeadline = Date.now() + STEAL_PICK_MS;
+      return;
+    }
+  }
+  checkForGameWinner(room);
+}
+
+export function stealPoint(room, playerId, victimId) {
+  const steal = room.roundWinner?.steal;
+  if (room.phase !== "roundResult" || steal?.status !== "pending") throw new Error("There is nothing to steal right now.");
+  if (room.roundWinner.playerId !== playerId) throw new Error("Only the round winner can steal a point.");
+  if (!steal.candidateIds.includes(victimId)) throw new Error("Pick a player who has points to steal.");
+  const thief = room.players.find((p) => p.id === playerId);
+  const victim = room.players.find((p) => p.id === victimId);
+  if (!thief || !victim || victim.score < 1) throw new Error("That player has no points to steal.");
+  applySteal(room, thief, victim);
+  checkForGameWinner(room);
+}
+
+function applySteal(room, thief, victim) {
+  victim.score -= 1;
+  thief.score += 1;
+  room.stealDeadline = null;
+  room.roundWinner.steal = {
+    status: "stolen",
+    victimId: victim.id,
+    victimName: victim.name,
+    message: `${thief.name} stole 1 point from ${victim.name}.`
+  };
+}
+
+function checkForGameWinner(room) {
+  const player = room.players.find((p) => p.id === room.roundWinner?.playerId);
+  if (player && player.score >= room.targetScore) {
+    room.winner = { id: player.id, name: player.name, score: player.score };
     room.phase = "gameOver";
   }
 }
 
-export function nextRound(room, { keepRule = false } = {}) {
+export function nextRound(room) {
   refillHands(room);
-  if (!room.blackDeck.length) buildDecks(room);
-  room.currentPrompt = room.blackDeck.pop();
-  room.submissions = [];
-  room.roundWinner = null;
-  room.roundNumber += 1;
-  room.phase = "playing";
-
-  if (!keepRule && room.activeHouseRule?.id !== "winner_judge") {
-    room.activeHouseRule = null;
-  }
-
-  if (room.roundNumber > 1) room.currentJudgeIndex = nextConnectedJudgeIndex(room);
+  beginRound(room);
 }
 
 export function advanceAfterResult(room) {
+  if (room.roundWinner?.steal?.status === "pending") {
+    throw new Error("Waiting for the winner to choose who to steal from.");
+  }
   const previousRule = room.activeHouseRule;
-  const winningId = room.roundWinner?.playerId;
+  const winner = room.players.find((player) => player.id === room.roundWinner?.playerId);
   room.discardPile.push(...room.submissions.flatMap((submission) => submission.cards));
   refillHands(room);
-  if (previousRule?.id === "winner_judge" && winningId) {
-    const winnerIndex = room.players.findIndex((player) => player.id === winningId);
-    if (winnerIndex >= 0) room.currentJudgeIndex = winnerIndex;
+  if (previousRule?.id === "winner_judge" && winner?.connected) {
+    room.currentJudgeIndex = room.players.indexOf(winner);
   } else {
     room.currentJudgeIndex = nextConnectedJudgeIndex(room);
   }
   room.activeHouseRule = null;
-  room.submissions = [];
-  room.roundWinner = null;
-  room.currentPrompt = room.blackDeck.length ? room.blackDeck.pop() : null;
-  if (!room.currentPrompt) {
-    buildDecks(room);
-    room.currentPrompt = room.blackDeck.pop();
-  }
-  room.roundNumber += 1;
-  room.phase = "playing";
+  beginRound(room);
 }
 
 export function refillHands(room) {
   room.players.forEach((player) => {
-    while (player.hand.length < 7 && room.whiteDeck.length) {
-      player.hand.push(...draw(room, 1));
+    while (player.hand.length < HAND_SIZE) {
+      const [card] = draw(room, 1);
+      if (!card) break;
+      player.hand.push(card);
     }
   });
 }
@@ -286,8 +351,11 @@ export function handleDisconnect(room, socketId) {
   if (!player) return null;
   player.connected = false;
   player.socketId = null;
+  player.disconnectedAt = Date.now();
   if (room.hostId === player.id) transferHost(room);
   room.emptySince = room.players.some((p) => p.connected) ? null : Date.now();
+  // Someone who drops mid-round should not hold up everybody else.
+  checkSubmissionsComplete(room);
   return player;
 }
 
@@ -296,6 +364,7 @@ export function reconnectPlayer(room, { playerId, socketId }) {
   if (!player) return null;
   player.socketId = socketId;
   player.connected = true;
+  player.disconnectedAt = null;
   room.emptySince = null;
   if (!room.players.some((p) => p.id === room.hostId && p.connected)) transferHost(room);
   return player;
@@ -386,4 +455,133 @@ function hash(value) {
     output |= 0;
   }
   return Math.abs(output).toString(36);
+}
+
+export function leaveLobby(room, playerId) {
+  room.players = room.players.filter((player) => player.id !== playerId);
+  if (room.hostId === playerId) transferHost(room);
+  room.emptySince = room.players.some((p) => p.connected) ? null : Date.now();
+}
+
+function beginRound(room) {
+  room.currentPrompt = drawPrompt(room);
+  room.submissions = [];
+  room.roundWinner = null;
+  room.stealDeadline = null;
+  room.notice = null;
+  room.roundNumber += 1;
+  room.phase = "playing";
+  room.roundDeadline = room.activeHouseRule?.id === "speed_round" ? Date.now() + SPEED_ROUND_MS : null;
+}
+
+function makeBlackDeck(room) {
+  const packs = room.selectedPacks.length ? room.selectedPacks : ["main"];
+  const availablePacks = getPackMap(room);
+  const blackCards = packs.flatMap((pack) => availablePacks[pack]?.blackCards || []);
+  return shuffle(blackCards.map((text, index) => ({ id: `b-${index}-${hash(text)}`, text })));
+}
+
+function drawPrompt(room) {
+  // Reshuffle only the prompt deck when it runs dry, so nobody's hand gets duplicated cards.
+  if (!room.blackDeck.length) room.blackDeck = makeBlackDeck(room);
+  return room.blackDeck.pop();
+}
+
+function submittedIdSet(room) {
+  return new Set(room.submissions.map((submission) => submission.playerId));
+}
+
+// Players the table is still waiting on: online, not the judge, no card played yet.
+function pendingPlayers(room) {
+  const judge = getJudge(room);
+  const submitted = submittedIdSet(room);
+  return room.players.filter((player) => player.connected && player.id !== judge?.id && !submitted.has(player.id));
+}
+
+function startJudging(room) {
+  // Shuffle so the order cards were played in does not hint at who played them.
+  room.submissions = shuffle(room.submissions);
+  room.phase = "judging";
+  room.roundDeadline = null;
+}
+
+export function checkSubmissionsComplete(room) {
+  if (room.phase !== "playing" || !room.submissions.length) return false;
+  if (pendingPlayers(room).length) return false;
+  startJudging(room);
+  return true;
+}
+
+function returnSubmittedCards(room, onlyPlayerId = null) {
+  for (const submission of room.submissions) {
+    if (onlyPlayerId && submission.playerId !== onlyPlayerId) continue;
+    room.players.find((player) => player.id === submission.playerId)?.hand.push(...submission.cards);
+  }
+}
+
+// Ends the round with no winner and no points. Played cards go back to their owners.
+export function endRound(room, notice = "The host ended the round. Fresh prompt!", { rotateJudge = true } = {}) {
+  if (room.phase !== "playing" && room.phase !== "judging") throw new Error("There is no round to end right now.");
+  returnSubmittedCards(room);
+  room.activeHouseRule = null;
+  if (rotateJudge) room.currentJudgeIndex = nextConnectedJudgeIndex(room);
+  beginRound(room);
+  room.notice = notice;
+}
+
+// Hands the judging job to the next player who is online.
+export function skipJudge(room, notice = null) {
+  if (room.phase !== "playing" && room.phase !== "judging") throw new Error("There is no judge to skip right now.");
+  const oldJudge = getJudge(room);
+  const nextIndex = nextConnectedJudgeIndex(room);
+  const next = room.players[nextIndex];
+  if (!next?.connected || next.id === oldJudge?.id) throw new Error("Nobody else is online to judge yet.");
+
+  // If the new judge had already played a card, they get it back.
+  returnSubmittedCards(room, next.id);
+  room.submissions = room.submissions.filter((submission) => submission.playerId !== next.id);
+  room.currentJudgeIndex = nextIndex;
+  room.notice = notice || `${oldJudge?.name || "The judge"} is away, so ${next.name} is judging this round.`;
+
+  if (room.phase === "judging" && !room.submissions.length) {
+    room.phase = "playing";
+    room.roundDeadline = room.activeHouseRule?.id === "speed_round" ? Date.now() + SPEED_ROUND_MS : null;
+  } else {
+    checkSubmissionsComplete(room);
+  }
+}
+
+// Time-based rules. Called a couple of times per second by the server; returns true if the room changed.
+export function tickRoom(room, now = Date.now()) {
+  if (room.phase === "playing" && room.roundDeadline && now >= room.roundDeadline) {
+    const judge = getJudge(room);
+    const submitted = submittedIdSet(room);
+    const late = room.players.filter((player) => player.id !== judge?.id && !submitted.has(player.id));
+    if (!room.submissions.length) {
+      endRound(room, "Time's up and nobody played a card. Fresh prompt, same judge.", { rotateJudge: false });
+    } else {
+      startJudging(room);
+      room.notice = `Time's up! Skipped this round: ${late.map((player) => player.name).join(", ")}.`;
+    }
+    return true;
+  }
+
+  if (room.phase === "roundResult" && room.roundWinner?.steal?.status === "pending" && room.stealDeadline && now >= room.stealDeadline) {
+    const { candidateIds } = room.roundWinner.steal;
+    const thief = room.players.find((player) => player.id === room.roundWinner.playerId);
+    const victim = room.players.find((player) => player.id === candidateIds[Math.floor(Math.random() * candidateIds.length)]);
+    if (thief && victim) applySteal(room, thief, victim);
+    checkForGameWinner(room);
+    return true;
+  }
+
+  if (room.phase === "playing" || room.phase === "judging") {
+    const judge = getJudge(room);
+    const online = room.players.filter((player) => player.connected).length;
+    if (judge && !judge.connected && judge.disconnectedAt && now - judge.disconnectedAt >= JUDGE_GRACE_MS && online >= 2) {
+      skipJudge(room);
+      return true;
+    }
+  }
+  return false;
 }
