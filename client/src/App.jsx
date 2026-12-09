@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { io } from "socket.io-client";
 import AnswerCard from "./components/AnswerCard.jsx";
+import AwayBanner from "./components/AwayBanner.jsx";
 import Lobby from "./components/Lobby.jsx";
 import PromptCard from "./components/PromptCard.jsx";
 import RoomCode from "./components/RoomCode.jsx";
 import RuleBanner from "./components/RuleBanner.jsx";
 import Scoreboard from "./components/Scoreboard.jsx";
+import StealPanel from "./components/StealPanel.jsx";
+import SubmissionStatus from "./components/SubmissionStatus.jsx";
 import TimerBar from "./components/TimerBar.jsx";
 import WarningModal from "./components/WarningModal.jsx";
 import WinnerModal from "./components/WinnerModal.jsx";
@@ -25,7 +28,9 @@ export default function App() {
   const [showWarning, setShowWarning] = useState(false);
   const [pendingPacks, setPendingPacks] = useState(null);
   const [pendingWarningPack, setPendingWarningPack] = useState(null);
-  const [secondsLeft, setSecondsLeft] = useState(30);
+  const [connected, setConnected] = useState(socket.connected);
+  const [clockOffset, setClockOffset] = useState(0);
+  const [now, setNow] = useState(Date.now());
 
   const me = room?.players.find((player) => player.id === playerId);
   const judgeId = room?.currentJudge?.id;
@@ -33,33 +38,80 @@ export default function App() {
   const isHost = Boolean(me?.isHost);
   const myHand = me?.hand || [];
   const requiredCards = room?.activeHouseRule?.id === "submit_two" ? 2 : 1;
-  const hasSubmitted = room?.submissions.some((submission) => submission.playerId === playerId);
+  const hasSubmitted = Boolean(room?.youSubmitted);
+  // The server owns the clock; this is "now" as the server sees it, so timers match on every phone.
+  const serverNow = now + clockOffset;
+  const speedActive = room?.activeHouseRule?.id === "speed_round" && room?.phase === "playing" && Boolean(room?.roundDeadline);
+  const secondsLeft = speedActive ? Math.max(0, Math.ceil((room.roundDeadline - serverNow) / 1000)) : 30;
+  const judgeSecondsLeft = room?.judgeSkipAt ? Math.max(0, Math.ceil((room.judgeSkipAt - serverNow) / 1000)) : null;
+  const ticking = speedActive || Boolean(room?.judgeSkipAt) || room?.roundWinner?.steal?.status === "pending";
+
+  const applyRoom = useCallback((nextRoom) => {
+    setClockOffset(nextRoom.serverNow ? nextRoom.serverNow - Date.now() : 0);
+    setNow(Date.now());
+    setRoom(nextRoom);
+  }, []);
 
   useEffect(() => {
     const onRoom = (nextRoom) => {
-      setRoom(nextRoom);
-      setSelectedCards([]);
+      applyRoom(nextRoom);
+      // Keep a card you have selected when other players' actions update the room.
+      const hand = nextRoom.players.find((player) => player.id === nextRoom.you)?.hand || [];
+      setSelectedCards((current) => current.filter((id) => hand.some((card) => card.id === id)));
       setError("");
     };
     socket.on("roomUpdated", onRoom);
     return () => socket.off("roomUpdated", onRoom);
-  }, []);
+  }, [applyRoom]);
 
-  useEffect(() => {
+  // Rejoin the saved room on page load AND every time the socket reconnects
+  // (phone lost signal, switched apps, server restarted...).
+  const rejoin = useCallback(() => {
     const savedRoomCode = localStorage.getItem("mhhrRoomCode");
     const savedPlayerId = localStorage.getItem("mhhrPlayerId");
     if (!savedRoomCode || !savedPlayerId) return;
     socket.emit("reconnectPlayer", { roomCode: savedRoomCode, playerId: savedPlayerId }, (response) => {
-      if (response?.ok) setRoom(response.room);
+      if (response?.ok) {
+        setPlayerId(savedPlayerId);
+        applyRoom(response.room);
+        return;
+      }
+      // The room is gone (server restarted or everyone left). Go back to the start screen.
+      localStorage.removeItem("mhhrPlayerId");
+      localStorage.removeItem("mhhrRoomCode");
+      setPlayerId(null);
+      setRoom(null);
+      setSelectedCards([]);
+      setError("Your last game has ended. Start or join a new one.");
     });
-  }, []);
+  }, [applyRoom]);
 
   useEffect(() => {
-    if (room?.activeHouseRule?.id !== "speed_round" || room.phase !== "playing") return;
-    setSecondsLeft(30);
-    const timer = setInterval(() => setSecondsLeft((value) => Math.max(0, value - 1)), 1000);
+    const onConnect = () => {
+      setConnected(true);
+      rejoin();
+    };
+    const onDisconnect = () => setConnected(false);
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    if (socket.connected) onConnect();
+    return () => {
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+    };
+  }, [rejoin]);
+
+  useEffect(() => {
+    if (!ticking) return;
+    const timer = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(timer);
-  }, [room?.roundNumber, room?.activeHouseRule?.id, room?.phase]);
+  }, [ticking]);
+
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(""), 4500);
+    return () => clearTimeout(timer);
+  }, [error]);
 
   const selectedPacks = room?.selectedPacks || ["main"];
   const judgeReminder = useMemo(() => {
@@ -76,7 +128,7 @@ export default function App() {
         localStorage.setItem("mhhrPlayerId", response.playerId);
         localStorage.setItem("mhhrRoomCode", response.room.roomCode);
       }
-      if (response?.ok && response.room) setRoom(response.room);
+      if (response?.ok && response.room) applyRoom(response.room);
     });
   }
 
@@ -162,6 +214,12 @@ export default function App() {
     call("submitCard", { cardIds: selectedCards });
   }
 
+  function endRound() {
+    if (window.confirm("End this round with no winner? Everyone keeps their cards and a new prompt is dealt.")) {
+      call("endRound");
+    }
+  }
+
   function newGame() {
     localStorage.removeItem("mhhrPlayerId");
     localStorage.removeItem("mhhrRoomCode");
@@ -179,9 +237,14 @@ export default function App() {
     });
   }
 
+  const connectionBanner = !connected && (
+    <div className="connection-banner" role="status">Connection lost. Reconnecting...</div>
+  );
+
   if (!room) {
     return (
       <main className="screen landing">
+        {connectionBanner}
         <section className="brand-lockup">
           <p className="eyebrow">Adult party card game</p>
           <h1>My House My Rules</h1>
@@ -207,6 +270,7 @@ export default function App() {
   if (room.phase === "lobby") {
     return (
       <>
+        {connectionBanner}
         <Lobby
           room={room}
           isHost={isHost}
@@ -235,21 +299,40 @@ export default function App() {
 
   return (
     <main className="game-shell">
+      {connectionBanner}
       <header className="game-top">
         <div className="top-actions">
           <RoomCode code={room.roomCode} />
           <button className="exit-button" type="button" onClick={leaveGame}>Exit Game</button>
+          {isHost && room.phase === "playing" && !room.activeHouseRule && room.submittedCount === 0 && (
+            <button className="exit-button" type="button" onClick={() => call("activateHouseRule")}>House Rule</button>
+          )}
+          {isHost && (room.phase === "playing" || room.phase === "judging") && (
+            <button className="exit-button" type="button" onClick={endRound}>End Round</button>
+          )}
         </div>
         <Scoreboard players={room.players} judgeId={judgeId} />
       </header>
 
       <RuleBanner rule={room.activeHouseRule} />
-      <TimerBar active={room.activeHouseRule?.id === "speed_round" && room.phase === "playing"} secondsLeft={secondsLeft} />
+      <TimerBar active={speedActive} secondsLeft={secondsLeft} />
+      {room.notice && <div className="notice-banner" role="status">{room.notice}</div>}
+      <AwayBanner
+        room={room}
+        isHost={isHost}
+        secondsLeft={judgeSecondsLeft}
+        onSkipJudge={() => call("skipJudge")}
+        onEndRound={endRound}
+      />
 
       <section className="round-info">
         <span>Round {room.roundNumber}</span>
         <strong>{room.currentJudge?.name} is judge</strong>
       </section>
+      <SubmissionStatus room={room} />
+      {room.phase === "roundResult" && (
+        <StealPanel room={room} playerId={playerId} onSteal={(victimId) => call("stealPoint", { victimId })} />
+      )}
 
       <section className="table">
         <PromptCard prompt={room.currentPrompt} />
@@ -271,8 +354,8 @@ export default function App() {
                   />
                 ))}
               </div>
-              <button type="button" disabled={hasSubmitted} onClick={submit}>
-                {hasSubmitted ? "Submitted" : `Submit ${requiredCards > 1 ? "cards" : "card"}`}
+              <button type="button" className={hasSubmitted ? "submitted" : ""} disabled={hasSubmitted} onClick={submit}>
+                {hasSubmitted ? "Submitted \u2713" : `Submit ${requiredCards > 1 ? "cards" : "card"}`}
               </button>
             </>
           )}
@@ -307,16 +390,13 @@ export default function App() {
               <AnswerCard key={card.id} card={card} />
             ))}
           </div>
-          {(isHost || isJudge) && <button type="button" onClick={() => call("nextRound")}>Next round</button>}
+          {(isHost || isJudge) && room.roundWinner?.steal?.status !== "pending" && (
+            <button type="button" onClick={() => call("nextRound")}>Next round</button>
+          )}
         </section>
       )}
 
       <WinnerModal winner={room.winner} players={room.players} onNewGame={newGame} />
-      {isHost && room.phase === "playing" && (
-        <div className="floating-host">
-          <button className="secondary" type="button" onClick={() => call("activateHouseRule")}>My House Rule</button>
-        </div>
-      )}
       {error && <div className="toast">{error}</div>}
     </main>
   );

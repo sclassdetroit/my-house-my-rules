@@ -80,6 +80,7 @@ textarea {
 .game-shell {
   width: min(1120px, 100%);
   min-height: 100vh;
+  min-height: 100dvh;
   margin: 0 auto;
   padding: 1rem;
 }
@@ -157,18 +158,21 @@ textarea {
 }
 
 .toast {
+  /* Top of the screen so it never covers the Submit button or the hand tray. */
   position: fixed;
   left: 1rem;
   right: 1rem;
-  bottom: 1rem;
-  z-index: 20;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  z-index: 40;
+  pointer-events: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
 }
 
 .lobby-screen {
   display: grid;
   gap: 1rem;
   align-content: start;
-  padding-bottom: 12rem;
+  padding-bottom: calc(12rem + env(safe-area-inset-bottom));
 }
 
 .room-code {
@@ -236,7 +240,7 @@ small {
   position: fixed;
   left: 1rem;
   right: 1rem;
-  bottom: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom));
   z-index: 10;
   display: grid;
   gap: 0.75rem;
@@ -296,7 +300,8 @@ small {
 }
 
 .game-shell {
-  padding-bottom: 13rem;
+  padding-top: calc(1rem + env(safe-area-inset-top));
+  padding-bottom: calc(13rem + env(safe-area-inset-bottom));
 }
 
 .game-top {
@@ -480,6 +485,7 @@ small {
   display: grid;
   gap: 0.7rem;
   padding: 0.8rem;
+  padding-bottom: calc(0.8rem + env(safe-area-inset-bottom));
   background: rgba(8, 8, 11, 0.9);
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(16px);
@@ -553,13 +559,6 @@ small {
   text-transform: uppercase;
 }
 
-.floating-host {
-  position: fixed;
-  right: 1rem;
-  bottom: 10rem;
-  z-index: 9;
-}
-
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -614,6 +613,99 @@ small {
   border-radius: 12px;
   padding: 0.7rem;
   background: rgba(255, 255, 255, 0.08);
+}
+
+.submission-status,
+.notice-banner,
+.away-banner,
+.steal-panel,
+.connection-banner {
+  display: grid;
+  gap: 0.2rem;
+  margin-top: 0.8rem;
+  border-radius: 14px;
+  padding: 0.7rem 0.9rem;
+}
+
+.submission-status {
+  grid-auto-flow: column;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.submission-status span {
+  color: #cfcfd8;
+  font-size: 0.85rem;
+  text-align: right;
+}
+
+.submission-status.done {
+  border-color: rgba(57, 255, 136, 0.5);
+}
+
+.notice-banner {
+  background: rgba(255, 204, 0, 0.14);
+  border: 1px solid rgba(255, 204, 0, 0.4);
+  font-weight: 800;
+}
+
+.away-banner {
+  background: rgba(255, 29, 94, 0.14);
+  border: 1px solid rgba(255, 29, 94, 0.5);
+}
+
+.away-banner span {
+  color: #e6e6ee;
+  font-size: 0.9rem;
+}
+
+.away-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+
+.steal-panel {
+  margin-top: 0;
+  background: rgba(255, 204, 0, 0.12);
+  border: 1px solid rgba(255, 204, 0, 0.4);
+}
+
+.steal-options {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.steal-options b {
+  margin-left: 0.4rem;
+}
+
+.connection-banner {
+  position: sticky;
+  top: 0;
+  z-index: 35;
+  margin: 0 0 0.6rem;
+  background: #ff6b35;
+  color: #08080b;
+  font-weight: 900;
+  text-align: center;
+}
+
+button.submitted {
+  background: rgba(57, 255, 136, 0.18);
+  border: 1px solid rgba(57, 255, 136, 0.55);
+  box-shadow: none;
+  opacity: 1;
+}
+
+.rule-banner small {
+  color: #fff;
+  opacity: 0.85;
 }
 
 @media (min-width: 760px) {

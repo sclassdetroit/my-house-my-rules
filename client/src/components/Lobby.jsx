@@ -1,5 +1,6 @@
 import { useState } from "react";
 import RoomCode from "./RoomCode.jsx";
+import RuleBanner from "./RuleBanner.jsx";
 
 export default function Lobby({
   room,
@@ -40,6 +41,7 @@ export default function Lobby({
           ))}
         </div>
       </section>
+      <RuleBanner rule={room.pendingRule} label="HOUSE RULE FOR ROUND 1" />
       {isHost && (
         <section className="host-controls">
           <div className="pack-grid">
@@ -73,7 +75,7 @@ export default function Lobby({
               <button type="button" onClick={importPack} disabled={!packText.trim()}>Add Pack To Room</button>
             </div>
           )}
-          <button className="secondary" type="button" onClick={onHouseRule}>My House Rule</button>
+          <button className="secondary" type="button" onClick={onHouseRule}>{room.pendingRule ? "Re-roll House Rule" : "My House Rule"}</button>
           <button type="button" onClick={onStart}>Start Game</button>
         </section>
       )}
