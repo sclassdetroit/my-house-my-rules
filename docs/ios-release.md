@@ -33,7 +33,7 @@ Repo **variables** (Settings → Secrets and variables → Actions → Variables
 
 | Variable | Value |
 |---|---|
-| `VITE_SUPPORT_EMAIL` | **Set this before shipping.** A real inbox you check. It is shown in the app's About screen. Without it the app shows `support@example.com`. |
+| `VITE_SUPPORT_EMAIL` | **Set this before shipping.** A real inbox you check. It is shown in the app's About screen. Without it the app shows `sclassdetroit@icloud.com`. |
 | `VITE_SERVER_URL` | Defaults to `https://my-house-my-rules.onrender.com`. |
 | `VITE_WEB_URL` | Defaults to `https://whimsical-pika-395013.netlify.app` (used for invite links and the hosted privacy/terms pages). |
 | `IOS_BUNDLE_ID` | Defaults to `com.myhousemyrules.app`. |

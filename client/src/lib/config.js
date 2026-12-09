@@ -6,7 +6,7 @@ export const WEB_URL = (import.meta.env.VITE_WEB_URL || "https://whimsical-pika-
 
 // TODO before App Store submission: replace with a real inbox you check (Apple requires published contact info
 // for apps with user-generated content). example.com is a placeholder that goes nowhere.
-export const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || "support@example.com";
+export const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL || "sclassdetroit@icloud.com";
 
 // Where the hosted copies of the legal pages live (bundled copies are in /legal/ inside the app).
 export const PRIVACY_URL = `${WEB_URL}/legal/privacy.html`;
