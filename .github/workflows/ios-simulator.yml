@@ -92,7 +92,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/screenshots"
           xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/screenshots/simulator-first-launch.png"
           # Fail if the app crashed on launch.
-          xcrun simctl spawn "$UDID" launchctl list | grep -q com.myhousemyrules.app
+          RUNNING=$(xcrun simctl spawn "$UDID" launchctl list)
+          echo "$RUNNING" | grep com.myhousemyrules.app
           sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/screenshots/simulator-first-launch.png"
 
       - name: Upload screenshots
