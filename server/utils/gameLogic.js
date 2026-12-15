@@ -18,7 +18,10 @@ export const PACKS = {
 afterdark: readJson("afterdark.json"),
 couples: readJson("couples.json"),
 filthysecrets: readJson("filthysecrets.json"),
-groupchatleaked: readJson("groupchatleaked.json")
+groupchatleaked: readJson("groupchatleaked.json"),
+familyreunion: readJson("familyreunion.json"),
+clockedin: readJson("clockedin.json"),
+freakyfriday: readJson("freakyfriday.json")
 };
 
 export const HOUSE_RULES = readJson("houserules.json").houseRules;
