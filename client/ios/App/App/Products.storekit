@@ -61,6 +61,51 @@
       "productID": "com.myhousemyrules.app.pack.groupchatleaked",
       "referenceName": "Group Chat Leaked Pack",
       "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "3.99",
+      "familyShareable": false,
+      "internalID": "6740000014",
+      "localizations": [
+        {
+          "description": "50 prompts and 200 answers about family drama.",
+          "displayName": "Family Reunion Pack",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.myhousemyrules.app.pack.familyreunion",
+      "referenceName": "Family Reunion Pack",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "3.99",
+      "familyShareable": false,
+      "internalID": "6740000015",
+      "localizations": [
+        {
+          "description": "50 prompts and 200 answers about work life.",
+          "displayName": "Clocked In Pack",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.myhousemyrules.app.pack.clockedin",
+      "referenceName": "Clocked In Pack",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "3.99",
+      "familyShareable": false,
+      "internalID": "6740000016",
+      "localizations": [
+        {
+          "description": "50 prompts and 200 answers. Extreme adult content, 18+.",
+          "displayName": "Freaky Friday Pack",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.myhousemyrules.app.pack.freakyfriday",
+      "referenceName": "Freaky Friday Pack",
+      "type": "NonConsumable"
     }
   ],
   "settings": {

@@ -21,7 +21,7 @@ Everything to paste into App Store Connect. Build/secrets details are in [ios-re
   >
   > • Everyone plays on their own phone. No cards to buy, no pile to shuffle
   > • Start solo and wait for friends. Share an invite link and people can jump in any time, even mid-game
-  > • 5 card packs: Main, After Dark, Couples, Filthy Secrets, and Group Chat Leaked
+  > • 8 card packs: Main, After Dark, Couples, Filthy Secrets, Group Chat Leaked, Family Reunion, Clocked In, and Freaky Friday
   > • House Rules shake up the game: Steal a Point, Speed Round, Submit Two and more
   > • Reconnects automatically if your signal drops
   > • Import your own custom card packs
@@ -84,7 +84,7 @@ The app has no accounts, ads, analytics or third-party SDKs. The game server kee
   >
   > The game server is hosted on Render; it stays on during review (paid plan). Card text is original and written for this app.
   >
-  > In-app purchases: the app and the Main pack are free. The four expansion packs (After Dark, Couples, Filthy Secrets, Group Chat Leaked) are non-consumable purchases, and "All Access" is an auto-renewing monthly subscription that unlocks every expansion pack, including future ones. To find them: Create Room → **Packs Store** (or **Packs** on the home screen). Locked packs in the lobby show a lock and open the store. "Restore Purchases" is at the bottom of the store. Purchases made by the room's host unlock those packs for everyone in that room, so other players never need to buy. Purchases are verified on our server with Apple's signed StoreKit 2 transactions. The website version does not sell anything; it only shows that expansions unlock in the iPhone app.
+  > In-app purchases: the app and the Main pack are free. The seven expansion packs (After Dark, Couples, Filthy Secrets, Group Chat Leaked, Family Reunion, Clocked In, Freaky Friday) are non-consumable purchases, and "All Access" is an auto-renewing monthly subscription that unlocks every expansion pack, including future ones. To find them: Create Room → **Packs Store** (or **Packs** on the home screen). Locked packs in the lobby show a lock and open the store. "Restore Purchases" is at the bottom of the store. Purchases made by the room's host unlock those packs for everyone in that room, so other players never need to buy. Purchases are verified on our server with Apple's signed StoreKit 2 transactions. The website version does not sell anything; it only shows that expansions unlock in the iPhone app.
 
 ## In-app purchases and subscription (create these in App Store Connect)
 
@@ -99,6 +99,9 @@ Product ids must match `server/purchases.config.json` exactly (that file is the 
 | Couples Pack | `com.myhousemyrules.app.pack.couples` | $3.99 | Couples Pack | 50 prompts + 200 answers made for couples. 18+. |
 | Filthy Secrets Pack | `com.myhousemyrules.app.pack.filthysecrets` | $3.99 | Filthy Secrets Pack | 50 prompts + 200 answers. Extreme. 18+. |
 | Group Chat Leaked Pack | `com.myhousemyrules.app.pack.groupchatleaked` | $3.99 | Group Chat Leaked | 50 prompts + 200 answers from the group chat. 18+. |
+| Family Reunion Pack | `com.myhousemyrules.app.pack.familyreunion` | $3.99 | Family Reunion Pack | 50 prompts + 200 answers about family drama. |
+| Clocked In Pack | `com.myhousemyrules.app.pack.clockedin` | $3.99 | Clocked In Pack | 50 prompts + 200 answers about work life. |
+| Freaky Friday Pack | `com.myhousemyrules.app.pack.freakyfriday` | $3.99 | Freaky Friday Pack | 50 prompts + 200 answers. Extreme. 18+. |
 
 For each: Availability = all countries (or match the app), Family Sharing = off (simpler; turning it on later is allowed, turning it off isn't), add the **App Store localization** (English U.S.) with the display name and description above, a **review screenshot** (see below) and **review notes**: "Unlocks this card pack in the lobby for the purchaser and everyone in rooms they host."
 

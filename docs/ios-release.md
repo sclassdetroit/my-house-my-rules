@@ -40,7 +40,7 @@ Repo **variables** (Settings → Secrets and variables → Actions → Variables
 
 ## In-app purchases (paid packs)
 
-Pricing: app + Main pack free; After Dark, Couples, Filthy Secrets, Group Chat Leaked are $3.99 one-time each; **All Access** is $9.99/month and unlocks every expansion, including future packs. Whatever the room's **host** owns unlocks for everyone in that room.
+Pricing: app + Main pack free; After Dark, Couples, Filthy Secrets, Group Chat Leaked, Family Reunion, Clocked In, Freaky Friday are $3.99 one-time each; **All Access** is $9.99/month and unlocks every expansion, including future packs. Whatever the room's **host** owns unlocks for everyone in that room.
 
 * **Single config file:** `server/purchases.config.json` holds the bundle id, the free packs, each pack's product id, and the All Access product id. The server reads it, and the iPhone app imports it at build time. Change ids only there.
 * **Plugin:** [`@capgo/native-purchases`](https://github.com/Cap-go/capacitor-native-purchases) (StoreKit 2, Capacitor 9, no third-party account). RevenueCat would also work, but it needs an account and another SDK, and wasn't needed here.

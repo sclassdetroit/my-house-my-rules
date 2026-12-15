@@ -7,7 +7,10 @@
     "afterdark": { "productId": "com.myhousemyrules.app.pack.afterdark", "referenceName": "After Dark Pack", "price": "3.99" },
     "couples": { "productId": "com.myhousemyrules.app.pack.couples", "referenceName": "Couples Pack", "price": "3.99" },
     "filthysecrets": { "productId": "com.myhousemyrules.app.pack.filthysecrets", "referenceName": "Filthy Secrets Pack", "price": "3.99" },
-    "groupchatleaked": { "productId": "com.myhousemyrules.app.pack.groupchatleaked", "referenceName": "Group Chat Leaked Pack", "price": "3.99" }
+    "groupchatleaked": { "productId": "com.myhousemyrules.app.pack.groupchatleaked", "referenceName": "Group Chat Leaked Pack", "price": "3.99" },
+    "familyreunion": { "productId": "com.myhousemyrules.app.pack.familyreunion", "referenceName": "Family Reunion Pack", "price": "3.99" },
+    "clockedin": { "productId": "com.myhousemyrules.app.pack.clockedin", "referenceName": "Clocked In Pack", "price": "3.99" },
+    "freakyfriday": { "productId": "com.myhousemyrules.app.pack.freakyfriday", "referenceName": "Freaky Friday Pack", "price": "3.99" }
   },
   "allAccess": {
     "productId": "com.myhousemyrules.app.allaccess.monthly",
