@@ -459,6 +459,14 @@ export default function App() {
     <div className="connection-banner waking" role="status">Connecting to the game server... it naps when nobody is playing, so the first connection can take up to a minute.</div>
   ));
 
+  // Each screen starts at the top. The host scrolls down the lobby to reach Start Game,
+  // and without this the game screen would open still scrolled down, hiding its header.
+  // (Placed before the age-gate early return so the hook order never changes.)
+  const screenKey = room ? `${room.roomCode}:${room.phase}` : "landing";
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [screenKey]);
+
   const overlays = (
     <>
       <AboutSheet
