@@ -83,6 +83,10 @@ textarea {
   min-height: 100dvh;
   margin: 0 auto;
   padding: 1rem;
+  /* Keep content clear of the notch / Dynamic Island and the home indicator. */
+  padding-top: calc(1rem + env(safe-area-inset-top));
+  padding-left: calc(1rem + env(safe-area-inset-left));
+  padding-right: calc(1rem + env(safe-area-inset-right));
 }
 
 .landing {
@@ -172,7 +176,7 @@ textarea {
   display: grid;
   gap: 1rem;
   align-content: start;
-  padding-bottom: calc(12rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
 }
 
 .room-code {
@@ -236,12 +240,12 @@ small {
   font-weight: 900;
 }
 
+/* Phones: the host panel (pack list, import, house rule, Start Game) flows with the page,
+   so the whole lobby scrolls naturally. It used to be pinned to the bottom of the screen;
+   once there were more packs than fit, its top (and the lobby header behind it) was cut off
+   above the viewport and could not be scrolled back into view. */
 .host-controls {
-  position: fixed;
-  left: 1rem;
-  right: 1rem;
-  bottom: calc(1rem + env(safe-area-inset-bottom));
-  z-index: 10;
+  position: static;
   display: grid;
   gap: 0.75rem;
 }
